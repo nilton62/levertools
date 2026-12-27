@@ -1,0 +1,68 @@
+# Producción: 2 contenedores/imágenes Docker (api + postgres) en una sola EC2.
+# Caddy corre en el host (systemd) y hace reverse proxy TLS a 127.0.0.1:3000.
+# Ubicación recomendada en la EC2: /opt/levertools/docker-compose.yml
+name: levertools-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:19.0-alpine
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 256mb
+    env_file:
+      - /opt/levertools/postgres.env
+    volumes:
+      - /mnt/levertools-data/postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks:
+      - lever-net
+    logging: *default-logging
+
+  api:
+    image: ${API_IMAGE:-levertools-api:prod}
+    build:
+      context: ${BACKEND_BUILD_CONTEXT:-/opt/levertools/backend}
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - /opt/levertools/backend.env
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - lever-net
+    logging: *default-logging
+
+networks:
+  lever-net:
+    driver: bridge

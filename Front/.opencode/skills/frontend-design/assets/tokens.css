@@ -1,0 +1,77 @@
+:root {
+  color-scheme: dark;
+
+  /* Grafito */
+  --bg: rgb(8 9 8);
+  --bg-elevated: rgb(13 15 13);
+  --surface: rgb(18 21 18);
+  --surface-solid: rgb(22 25 22);
+  --border: rgb(48 53 46);
+  --overlay: rgb(0 0 0 / 0.72);
+
+  /* Hueso */
+  --text: rgb(244 246 238);
+  --text-muted: rgb(168 173 160);
+  --text-subtle: rgb(132 137 124);
+
+  /* Señal y estados */
+  --primary: rgb(246 214 98);
+  --on-primary: rgb(12 13 10);
+  --accent: rgb(126 166 255);
+  --success: rgb(94 214 164);
+  --warning: rgb(247 154 72);
+  --danger: rgb(255 122 122);
+
+  /* Tipografía (self-hosted en public/fonts) */
+  --font-display: "Bricolage Grotesque", "Manrope", system-ui, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Radios */
+  --radius-tag: 4px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  /* Espaciado (4/8) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Foco y elevación */
+  --ring: rgb(246 214 98 / 0.5);
+  --shadow-overlay: 0 28px 80px rgb(0 0 0 / 0.6), 0 2px 10px rgb(0 0 0 / 0.4);
+
+  /* Movimiento: fuente de verdad microinteractions/assets/motion-tokens.css */
+}
+
+.app-shell {
+  min-height: 100dvh;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

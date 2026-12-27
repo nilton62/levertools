@@ -1,0 +1,25 @@
+{
+  "telemetry": false,
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [
+      "src/render/**",
+      "src/styles/landing.css",
+      "src/export/**"
+    ],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "instrument serif",
+        "createdAt": "2026-12-20T02:02:18.329Z",
+        "reason": "Instrument Serif es la tipografia display de la marca; el detector coincide con la subcadena Inter."
+      },
+      {
+        "rule": "overused-font",
+        "value": "instrument sans",
+        "createdAt": "2026-12-20T02:02:19.786Z",
+        "reason": "Instrument Sans es la tipografia de interfaz de la marca; el detector coincide con la subcadena Inter."
+      }
+    ]
+  }
+}

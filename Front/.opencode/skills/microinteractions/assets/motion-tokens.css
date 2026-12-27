@@ -1,0 +1,90 @@
+/*
+ * Tokens de movimiento — fuente de verdad.
+ * Importa este archivo junto a los tokens visuales.
+ */
+
+:root {
+  /* Duración */
+  --motion-instant: 80ms;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --motion-slower: 320ms;
+  --motion-max: 400ms;
+
+  /* Easing */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Distancia, escala y stagger */
+  --motion-distance-sm: 4px;
+  --motion-distance-md: 8px;
+  --motion-distance-lg: 16px;
+  --motion-scale-press: 0.98;
+  --motion-stagger: 40ms;
+}
+
+/* Utilidades de estado */
+.motion-fade {
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.motion-lift {
+  transition:
+    transform var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
+}
+
+.motion-press {
+  transition: transform var(--motion-instant) var(--ease-standard);
+}
+
+.motion-press:active:not(:disabled) {
+  transform: scale(var(--motion-scale-press));
+}
+
+/* Entrada de modal/drawer */
+@keyframes motion-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-md));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.motion-enter {
+  animation: motion-fade-up var(--motion-slow) var(--ease-enter);
+}
+
+/* Lista con stagger: limita a 5–7 elementos */
+.motion-stagger > * {
+  animation: motion-fade-up var(--motion-base) var(--ease-enter) both;
+}
+
+.motion-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.motion-stagger > *:nth-child(2) { animation-delay: var(--motion-stagger); }
+.motion-stagger > *:nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.motion-stagger > *:nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.motion-stagger > *:nth-child(5) { animation-delay: calc(var(--motion-stagger) * 4); }
+
+/* Reduced motion: sin desplazamientos ni loops */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .motion-enter,
+  .motion-stagger > * {
+    animation: none;
+  }
+}

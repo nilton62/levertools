@@ -1,0 +1,74 @@
+# Backend only. PostgreSQL is the external ../DB instance.
+# Redis is optional/future. Do not add postgres/redis services here.
+name: lever-tools-backend
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: lever-tools-backend:local
+  env_file:
+    - path: .env.docker
+      required: false
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,noexec,nosuid,nodev
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  api:
+    <<: *app
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+
+
+  # Optional development container: source bind mount + npm run dev.
+  dev:
+    profiles:
+      - dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    image: lever-tools-backend:dev
+    env_file:
+      - path: .env.docker
+        required: false
+    command:
+      - npm
+      - run
+      - dev
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    restart: "no"

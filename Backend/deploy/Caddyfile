@@ -1,0 +1,5 @@
+# Caddy en el host (systemd), fuera de Docker.
+# TLS automatico Let's Encrypt para api.levertools.com -> API local.
+api.levertools.com {
+    reverse_proxy 127.0.0.1:3000
+}

@@ -1,0 +1,219 @@
+{
+  "skills": [
+    {
+      "slug": "landing-art-direction",
+      "file": "landing-art-direction/SKILL.md",
+      "name": "Dirección de arte",
+      "description": "Define una dirección visual única, impactante y coherente con la oferta; evita la estética genérica de plantilla.",
+      "category": "art-direction",
+      "icon": "Palette",
+      "tags": [
+        "premium",
+        "editorial",
+        "bold",
+        "saas",
+        "ecommerce"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 10
+    },
+    {
+      "slug": "sales-landing-copywriting",
+      "file": "sales-landing-copywriting/SKILL.md",
+      "name": "Copy de venta",
+      "description": "Escribe copy de conversión en español: oferta, dolor, promesa, prueba, CTA y objeciones sin sonar a IA.",
+      "category": "copywriting",
+      "icon": "PenLine",
+      "tags": [
+        "copy",
+        "conversion",
+        "es"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 20
+    },
+    {
+      "slug": "funnel-landing-structure",
+      "file": "funnel-landing-structure/SKILL.md",
+      "name": "Estructura de funnel",
+      "description": "Ordena las secciones como un argumento de venta para landing, opt-in, sales, thank-you o checkout.",
+      "category": "structure",
+      "icon": "LayoutTemplate",
+      "tags": [
+        "funnel",
+        "conversion",
+        "structure"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 30
+    },
+    {
+      "slug": "taste-frontend",
+      "file": "taste-frontend/SKILL.md",
+      "name": "Taste Frontend",
+      "description": "Dirección de arte anti-plantilla: composición con carácter, jerarquía clara, ritmo visual y copy honesto.",
+      "category": "art-direction",
+      "icon": "Sparkles",
+      "tags": [
+        "taste",
+        "art-direction",
+        "frontend",
+        "anti-slop"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 40
+    },
+    {
+      "slug": "impeccable-design",
+      "file": "impeccable-design/SKILL.md",
+      "name": "Impeccable Craft",
+      "description": "Pulido visual y UX de alto nivel: tipografía, contraste, espaciado, color, estados, accesibilidad y responsive.",
+      "category": "design-quality",
+      "icon": "Gem",
+      "tags": [
+        "impeccable",
+        "craft",
+        "ux",
+        "accessibility"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 50
+    },
+    {
+      "slug": "emil-design-eng",
+      "file": "emil-design-eng/SKILL.md",
+      "name": "Design Engineering (Emil)",
+      "description": "Motion e interacción con criterio: easing, tiempos, estados de pulsación, rendimiento y detalles que se sienten bien.",
+      "category": "motion",
+      "icon": "Zap",
+      "tags": [
+        "emil",
+        "motion",
+        "interaction",
+        "craft"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 60
+    },
+    {
+      "slug": "iconography-system",
+      "file": "iconography-system/SKILL.md",
+      "name": "Iconografía SVG propia",
+      "description": "Diseña iconos SVG inline originales y coherentes para la marca, sin librerías fijas, emojis ni fuentes externas.",
+      "category": "icons",
+      "icon": "Shapes",
+      "tags": [
+        "icons",
+        "svg",
+        "custom",
+        "illustration"
+      ],
+      "selectable": true,
+      "required": false,
+      "sortOrder": 70
+    },
+    {
+      "slug": "freeform-landing-contract",
+      "file": "freeform-landing-contract/SKILL.md",
+      "name": "Contrato HTML libre",
+      "description": "Obligatoria en modo libre: genera HTML/CSS/JS anotado y editable por el builder.",
+      "category": "builder",
+      "icon": "Code2",
+      "tags": [
+        "freeform",
+        "html",
+        "schema"
+      ],
+      "selectable": false,
+      "required": false,
+      "sortOrder": 80
+    },
+    {
+      "slug": "lever-landing-composition",
+      "file": "lever-landing-composition/SKILL.md",
+      "name": "Composición Levertools",
+      "description": "Obligatoria: traduce la dirección, el copy y la estructura a bloques, variantes y estilos válidos de PageSchema.",
+      "category": "builder",
+      "icon": "Blocks",
+      "tags": [
+        "schema",
+        "builder",
+        "platform"
+      ],
+      "selectable": false,
+      "required": true,
+      "sortOrder": 90
+    },
+    {
+      "slug": "landing-conversion-audit",
+      "file": "landing-conversion-audit/SKILL.md",
+      "name": "Auditoría de conversión",
+      "description": "Obligatoria: revisa CTA, prueba, jerarquía, mobile, accesibilidad, anti-plantilla y corrige antes de devolver.",
+      "category": "quality",
+      "icon": "ShieldCheck",
+      "tags": [
+        "audit",
+        "conversion",
+        "quality"
+      ],
+      "selectable": false,
+      "required": true,
+      "sortOrder": 100
+    }
+  ],
+  "bundles": [
+    {
+      "slug": "craft-premium",
+      "name": "Craft premium",
+      "description": "Taste + Impeccable + Emil + Iconografía propia: dirección de arte, pulido UX, motion e iconos originales.",
+      "badge": "Nuevo",
+      "recommended": false,
+      "skillSlugs": [
+        "taste-frontend",
+        "impeccable-design",
+        "emil-design-eng",
+        "iconography-system"
+      ],
+      "sortOrder": 5
+    },
+    {
+      "slug": "high-conversion",
+      "name": "Alta conversión",
+      "description": "Dirección de arte + copy de venta + estructura de funnel.",
+      "badge": "Recomendado",
+      "recommended": true,
+      "skillSlugs": [
+        "landing-art-direction",
+        "sales-landing-copywriting",
+        "funnel-landing-structure"
+      ],
+      "sortOrder": 10
+    },
+    {
+      "slug": "editorial-premium",
+      "name": "Editorial premium",
+      "description": "Foco en narrativa visual, tipografía con carácter y copy con autoridad.",
+      "skillSlugs": [
+        "landing-art-direction",
+        "sales-landing-copywriting"
+      ],
+      "sortOrder": 20
+    },
+    {
+      "slug": "lead-magnet",
+      "name": "Lead magnet / opt-in",
+      "description": "Copy directo y estructura para captar leads con fricción mínima.",
+      "skillSlugs": [
+        "sales-landing-copywriting",
+        "funnel-landing-structure"
+      ],
+      "sortOrder": 30
+    }
+  ]
+}

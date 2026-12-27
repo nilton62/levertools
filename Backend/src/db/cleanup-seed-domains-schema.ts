@@ -1,0 +1,8 @@
+export const cleanupSeedDomainsSql = `
+UPDATE domains
+SET is_primary = false, deleted_at = COALESCE(deleted_at, now())
+WHERE id IN (
+  '55555555-5555-4555-8555-555555555555',
+  '66666666-6666-4666-8666-666666666666'
+);
+`;

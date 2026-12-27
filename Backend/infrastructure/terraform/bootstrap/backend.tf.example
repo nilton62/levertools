@@ -1,0 +1,12 @@
+# Copiar este bloque a main.tf (o a un backend.tf) DESPUÉS del primer apply del bootstrap
+# y ejecutar: terraform init -migrate-state -force-copy
+#
+# terraform {
+#   backend "s3" {
+#     bucket       = "levertools-tfstate-024902988681-us-east-2"
+#     key          = "bootstrap/terraform.tfstate"
+#     region       = "us-east-2"
+#     encrypt      = true
+#     use_lockfile = true
+#   }
+# }
