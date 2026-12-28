@@ -9,7 +9,8 @@ Requisito de referencia: `docs/requirements/12-ec2-single-instance-deployment.md
 - Terraform aplicado: 9 recursos creados (EC2 `i-081c6c9bb1271be78` `t3.medium`, EIP `3.136.206.242`, SG `sg-01f1f82690fd839a9`, EBS datos `vol-0703fa0949cbc0744` montado en `/mnt/levertools-data`, key pair `levertools-prod-backend`, rol/instance profile `levertools-backend-role`).
 - Contenedores `levertools-prod-postgres-1` (healthy) y `levertools-prod-api-1` (healthy, solo `127.0.0.1:3000`).
 - Migraciones `001_schema`…`016_brand_levertools` aplicadas y skills sincronizadas (10 skills).
-- Caddy v2.11.9 activo en el host con `/etc/caddy/Caddyfile`; TLS pendiente del registro DNS `A api.levertools.com` → `3.136.206.242` (DNS-only, manual).
+- Caddy v2.11.9 activo en el host con `/etc/caddy/Caddyfile` (TLS Let's Encrypt propio); `api.levertools.com` está **proxied en Cloudflare** y responde `200` en `https://api.levertools.com/api/health` (requiere SSL/TLS de Cloudflare en **Full (strict)**).
+- **IP real detrás de Cloudflare**: el `Caddyfile` incluye un bloque global `servers { trusted_proxies static <rangos Cloudflare IPv4/IPv6>; client_ip_headers CF-Connecting-IP }` y `log` en el site. Caddy solo confía en `CF-Connecting-IP` cuando el peer es de Cloudflare y reescribe `X-Forwarded-For`; Express con `TRUST_PROXY=1` obtiene la IP real del visitante (`req.ip`), que es la que se envía a Adcombo. Si Cloudflare publica rangos nuevos (`cloudflare.com/ips-v4`, `/ips-v6`), actualizar la lista en el `Caddyfile`, copiarlo a `/etc/caddy/Caddyfile`, validar con `sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` y `sudo systemctl reload caddy`.
 
 Acceso: `ssh -i ~/.ssh/levertools-prod ec2-user@3.136.206.242` (el SG solo permite el puerto 22 desde `admin_cidr` en `terraform.tfvars`).
 
@@ -62,8 +63,9 @@ Verificar:
 sudo docker compose ps
 curl -fsS http://127.0.0.1:3000/api/health
 curl -fsS http://127.0.0.1:3000/api/ready
-# Cuando exista el DNS A api.levertools.com (DNS-only) → 3.136.206.242:
 curl -fsS https://api.levertools.com/api/health
+# IP real resuelta por Caddy en el access log (journald):
+sudo journalctl -u caddy --since '5 minutes ago' --no-pager | grep client_ip | tail -3
 ```
 
 ## Notas

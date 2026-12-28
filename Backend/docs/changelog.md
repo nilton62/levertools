@@ -4,6 +4,15 @@ Cambios relevantes de comportamiento, contrato, datos, seguridad, configuración
 
 ## 2026-12-27
 
+### Fix IP real del visitante con `api.levertools.com` proxied en Cloudflare (Opción 2)
+
+- **Bug**: al registrar pedidos Adcombo se enviaba una IP de EE. UU. (edge de Cloudflare) en lugar de la del visitante. Causa: `api.levertools.com` está proxied en Cloudflare y con `TRUST_PROXY=1` (sin `trusted_proxies` en Caddy) Express tomaba como `req.ip` la IP del edge de Cloudflare; el backend sí enviaba `req.ip` en el campo `ip` a Adcombo. Afectaba también a rate limiting e `ip_hash`.
+- **Solución (sin cambios de código del backend)**: `Backend/deploy/Caddyfile` ahora tiene bloque global `servers { trusted_proxies static <15 rangos IPv4 + 7 IPv6 oficiales de Cloudflare>; client_ip_headers CF-Connecting-IP }`, `reverse_proxy 127.0.0.1:3000` y `log` (access log JSON en journald). Caddy solo acepta `CF-Connecting-IP` cuando el peer TCP es de Cloudflare y reescribe `X-Forwarded-For` con la IP real; Express con `TRUST_PROXY=1` (un salto: Caddy) obtiene la IP real.
+- **Despliegue**: copiado a `/etc/caddy/Caddyfile` en la EC2, `caddy validate` OK, `systemctl reload caddy`. Sin redeploy de la API ni cambios en `backend.env`.
+- **Verificación en la EC2**: petición vía Cloudflare desde el operador → `remote_ip=172.68.12.233` (edge), `client_ip=179.6.35.155`, `X-Forwarded-For=179.6.35.155`; petición directa al origen con `CF-Connecting-IP: 1.2.3.4` y `X-Forwarded-For: 1.2.3.4` falseados → `client_ip=179.6.35.155` (cabeceras ignoradas). `https://api.levertools.com/api/health` → 200.
+- **Documentación**: `requirements/12` (§2, §3, §4.1, §4.2, §6, §9, §11, §15, §16), `infrastructure/02-architecture.md`, `06-domains-ssl.md`, `09-iam-and-credentials.md`, `12-validation-and-runbooks.md`, ADR 0007 y `deploy/README.md` actualizados: `api.levertools.com` queda proxied en Cloudflare (prevalece sobre el DNS-only anterior).
+- **Pendiente (manual/requiere aprobación)**: confirmar Cloudflare SSL/TLS **Full (strict)**, activar WAF/reglas gestionadas, rate limiting y Bot Fight Mode; restringir el SG 80/443 a rangos de Cloudflare y/o Authenticated Origin Pulls; verificar con un pedido real en Adcombo que registra la IP del visitante.
+
 ### Backend + PostgreSQL desplegados en una única EC2 (alcance sin frontend)
 
 - **Alcance**: solo backend + PostgreSQL + Caddy en EC2 (`us-east-2`). El frontend React/Vite queda **fuera de alcance**: no forma parte del stack Docker/EC2 y se despliega manualmente por separado. `requirements/12-ec2-single-instance-deployment.md` y `deploy/README.md` actualizados en ese sentido.

@@ -26,11 +26,11 @@
 
 ### 2. API `api.levertools.com` (EC2 + Caddy)
 
-- Registro DNS en Cloudflare: `api` tipo `A`, valor **IP elástica de la EC2**, **DNS-only** (sin proxy naranja).
-- TLS: Caddy obtiene y renueva automáticamente certificados Let's Encrypt (necesita 80/443 accesibles y el registro DNS resolviendo a la EC2).
+- Registro DNS en Cloudflare: `api` tipo `A`, valor **IP elástica de la EC2**, **proxied** (nube naranja) — decisión actual del 2026-12-27, ver "Actualización 2026-12-27" al final. El origen (Caddy) solo confía en `CF-Connecting-IP` cuando el peer es de un rango oficial de Cloudflare (`trusted_proxies`), de modo que `req.ip` sigue siendo la IP real del visitante.
+- TLS: Caddy obtiene y renueva automáticamente certificados Let's Encrypt en el origen (el certificado del borde lo gestiona Cloudflare; modo SSL/TLS **Full (strict)**).
 - No se usa ACM ni ALB en la primera etapa (ADR 0007). Si en el futuro se migra a ALB, se usará ACM regional en `us-east-2` con validación DNS en Cloudflare.
 - El backend debe configurarse con `CORS_ORIGINS=https://app.levertools.com`, `PUBLIC_APP_URL=https://app.levertools.com`, `TRUST_PROXY=1` y cookies same-site; `app.levertools.com` y `api.levertools.com` comparten el dominio registrable `levertools.com`.
-- No habilitar proxy de Cloudflare para `api.levertools.com` inicialmente: se necesita la IP real del cliente para pedidos Adcombo (`req.ip`), rate limiting y logs. Si se habilita más adelante, configurar real-IP/trusted proxies y verificar CORS/cookies.
+- La IP real del cliente es necesaria para pedidos Adcombo (`req.ip`), rate limiting y logs. Con Cloudflare proxied se garantiza con `trusted_proxies` + `client_ip_headers CF-Connecting-IP` en `Backend/deploy/Caddyfile` (ver requisito 12 §4.1); no basta con `TRUST_PROXY=1` a secas porque Express tomaría la IP del edge de Cloudflare (bug detectado y corregido el 2026-12-27).
 
 ### 3. Funnels de plataforma `*.levertools-sand.website` (Namecheap)
 
@@ -133,5 +133,13 @@ Flujo de producto al conectar un dominio (el usuario escribe `midominio.com` o `
 
 ## Actualización 2026-12-25 — frontend en Workers y API en EC2
 
-- El frontend se sirve con Cloudflare Workers Static Assets en `app.levertools.com`; el API sigue en `api.levertools.com` con registro `A` DNS-only hacia la Elastic IP de la EC2 y TLS Let's Encrypt en Caddy del host.
+- El frontend se sirve con Cloudflare Workers Static Assets en `app.levertools.com`; el API está en `api.levertools.com` con registro `A` hacia la Elastic IP de la EC2 y TLS Let's Encrypt en Caddy del host.
 - La EC2 de producción ejecuta 2 contenedores Docker (`api` + `postgres`); Caddy no es contenedor. Ver [`../requirements/12-ec2-single-instance-deployment.md`](../requirements/12-ec2-single-instance-deployment.md).
+
+## Actualización 2026-12-27 — `api.levertools.com` proxied en Cloudflare con IP real
+
+- **Decisión**: `api.levertools.com` queda **proxied** en Cloudflare (nube naranja) para añadir WAF/rate limiting de edge, mitigación DDoS y ocultar la IP del origen. Prevalece sobre la indicación anterior de DNS-only.
+- **Problema detectado**: con Cloudflare proxied y `TRUST_PROXY=1` sin `trusted_proxies` en Caddy, Express tomaba la IP del edge de Cloudflare (EE. UU.) como `req.ip`; Adcombo recibía esa IP en el campo `ip` del pedido.
+- **Solución (Opción 2)**: en `/etc/caddy/Caddyfile` (fuente `Backend/deploy/Caddyfile`) bloque global `servers { trusted_proxies static <rangos oficiales de Cloudflare IPv4/IPv6>; client_ip_headers CF-Connecting-IP }` y `log` en el site. Caddy solo acepta `CF-Connecting-IP` desde peers de Cloudflare y reescribe `X-Forwarded-For` con la IP real; Express con `TRUST_PROXY=1` obtiene la IP real. Conexiones directas al origen con cabeceras falseadas usan la IP TCP real.
+- **Verificado en la EC2**: petición vía Cloudflare → `remote_ip=172.68.12.233` (edge), `client_ip=179.6.35.155` (operador), `X-Forwarded-For=179.6.35.155`; petición directa con `CF-Connecting-IP: 1.2.3.4` falseado → `client_ip=179.6.35.155`.
+- **Requisitos operativos**: Cloudflare SSL/TLS en **Full (strict)**; actualizar los rangos si Cloudflare los cambia; pendiente restringir el SG 80/443 a Cloudflare y/o Authenticated Origin Pulls, y activar reglas WAF/rate limiting/Bot Fight Mode en Cloudflare.

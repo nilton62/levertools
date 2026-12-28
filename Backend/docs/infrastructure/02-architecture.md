@@ -9,7 +9,7 @@ LeverTools publica artefactos estáticos (HTML/CSS/JS e imágenes) en buckets S3
 ```text
 CLOUDFLARE DNS — levertools.com (dominio principal/marca)
 ├─ app.levertools.com ─────────────► Cloudflare Workers Static Assets (React/Vite)
-├─ api.levertools.com (DNS-only A) ─► Elastic IP de EC2 (us-east-2)
+├─ api.levertools.com (A proxied Cloudflare) ─► Elastic IP de EC2 (us-east-2) [Caddy trusted_proxies → IP real]
 │                                       └─ Caddy (443, Let's Encrypt)
 │                                            ├─ api (contenedor Node/Express)
 │                                            └─ postgres (contenedor + volumen EBS)
@@ -111,7 +111,7 @@ Multi-Tenant Distribution lt-prod-mtd (connection_mode = tenant-only)
 - **IP elástica** y security group con 80/443 públicos y SSH restringido al administrador; sin ALB, ECS, RDS, NAT Gateway ni ECR en la primera etapa.
 - **Instance profile** `levertools-backend-role` con permisos acotados a S3 (`us-east-2`, prefijo `sites/*`) y CloudFront (tenants dinámicos e invalidaciones por tenant).
 - **Secretos** en archivo de entorno del host con permisos restringidos o Docker secrets (nunca en la imagen/repo). Variables relevantes: `SESSION_SECRET`, `CSRF_SECRET`, `BUILDER_IA_DEEPSEEK`, `ENCRYPTION_KEY_B64`, credenciales de PostgreSQL, `CORS_ORIGINS=https://app.levertools.com`, `PUBLIC_APP_URL=https://app.levertools.com`, `TRUST_PROXY=true`.
-- **Frontend**: React/Vite en Cloudflare Workers Static Assets en `app.levertools.com`; el DNS de `levertools.com` está en Cloudflare. `api.levertools.com` se publica con registro DNS-only apuntando a la IP elástica (sin proxy naranja) para conservar la IP real del cliente necesaria para pedidos Adcombo, rate limits y logs.
+- **Frontend**: React/Vite desplegado manualmente por separado en Cloudflare (fuera del stack Docker/EC2); el DNS de `levertools.com` está en Cloudflare. `api.levertools.com` apunta con registro `A` proxied a la IP elástica: Caddy confía en `CF-Connecting-IP` solo desde rangos de Cloudflare (`trusted_proxies`) y reescribe `X-Forwarded-For`, de modo que pedidos Adcombo, rate limits y logs usan la IP real del cliente (ver requisito 12 §4.1, actualizado 2026-12-27).
 - **Alternativa futura**: migrar a ECS Fargate + RDS Multi-AZ + ALB si se requiere alta disponibilidad o escalado horizontal (ADR 0007).
 
 ## Multiplicidad futura
@@ -134,7 +134,7 @@ No se agregan al código en esta etapa; quedan documentadas para cuando se aprue
 | `CLOUDFRONT_PLATFORM_DOMAIN` | `levertools-sand.website` (base de subdominios de usuarios). |
 | `CORS_ORIGINS` | `https://app.levertools.com` (frontend en Cloudflare Workers Static Assets). |
 | `PUBLIC_APP_URL` | `https://app.levertools.com`. |
-| `TRUST_PROXY` | `1` detrás de Caddy (y proxy de Cloudflare si se habilitara más adelante). |
+| `TRUST_PROXY` | `1` detrás de Caddy; Caddy es el único salto de confianza y ya resuelve la IP real tras Cloudflare (`trusted_proxies` + `CF-Connecting-IP`). |
 
 En la EC2 el backend usa el **instance profile** (sin `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` estáticas). Para desarrollo local se usa el perfil `levertools` o SSO.
 
@@ -150,4 +150,4 @@ En la EC2 el backend usa el **instance profile** (sin `AWS_ACCESS_KEY_ID`/`AWS_S
 
 - La fuente de verdad operativa es [`../requirements/12-ec2-single-instance-deployment.md`](../requirements/12-ec2-single-instance-deployment.md).
 - La EC2 de producción ejecuta exactamente 2 contenedores Docker (`api` + `postgres:19.0-alpine`); Caddy corre como servicio del host para TLS y reverse proxy. El frontend React se despliega en Cloudflare Workers Static Assets en `app.levertools.com`.
-- `api.levertools.com` sigue siendo un registro `A` DNS-only hacia la Elastic IP; no se usa el hostname por defecto de EC2 para producción con auth/cookies.
+- `api.levertools.com` es un registro `A` proxied en Cloudflare hacia la Elastic IP (decisión 2026-12-27; IP real resuelta en Caddy); no se usa el hostname por defecto de EC2 para producción con auth/cookies.

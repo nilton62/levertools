@@ -37,7 +37,7 @@
 | V24 | Tenant deshabilitado/eliminado | Baja de un tenant de prueba aprobada | Dominio deja de servirse; no afecta a otros tenants; sin recursos huérfanos. |
 | V25 | Dominio personalizado `www` canónico y apex 301 | `curl -sI https://www.$CUSTOM_DOMAIN/`; `curl -sI "https://$CUSTOM_DOMAIN/p/x?utm=1"` | `www` devuelve `200` del `siteId` correcto; apex responde `301` con `Location: https://www.$CUSTOM_DOMAIN/p/x?utm=1` (o forwarding del registrador equivalente); sin bucles. |
 | V26 | Plataforma no redirige a `www` | `curl -sI https://$SLUG.levertools-sand.website/` | `200`; **no** `301` a `www.*`; certificado wildcard válido. |
-| V27 | Frontend/API (fase backend) | `curl -sI https://app.levertools.com/`; `curl -sI https://api.levertools.com/api/health` | `app` sirve la SPA desde Cloudflare Pages; `api` responde JSON de salud con TLS válido en Caddy; `api` es DNS-only (no proxy Cloudflare). |
+| V27 | Frontend/API (fase backend) | `curl -sI https://app.levertools.com/`; `curl -sI https://api.levertools.com/api/health` | `app` sirve la SPA desde Cloudflare; `api` responde JSON de salud 200 (vía Cloudflare proxied → Caddy en el origen con TLS Let's Encrypt). El access log de Caddy (`journalctl -u caddy`) debe mostrar `client_ip` = IP real del visitante, no la del edge de Cloudflare. |
 
 > En Windows usar `curl.exe` (no el alias de PowerShell) para pruebas de path traversal, HTTP/3 y cabeceras. Guardar salidas relevantes (sin secretos) como evidencia en la fase de validación.
 
@@ -97,7 +97,7 @@
 1. Aprovisionar la EC2 en `us-east-2` (Terraform `ec2-backend`: instancia, EBS, IP elástica, SG 80/443 + SSH restringido, instance profile `levertools-backend-role`).
 2. Instalar Docker + Compose (user_data o documento de despliegue); copiar `docker-compose.yml` y el archivo de entorno con permisos `600` (secretos nunca en la imagen/repo).
 3. Construir o descargar la imagen de la API; levantar `postgres` (volumen persistente EBS), `api` y `caddy`; ejecutar migraciones (`npm run db:migrate`) y seed si aplica.
-4. DNS en Cloudflare: `api.levertools.com` tipo `A` → IP elástica, **DNS-only**. Caddy emite certificado Let's Encrypt automáticamente.
+4. DNS en Cloudflare: `api.levertools.com` tipo `A` → IP elástica, **proxied** (decisión 2026-12-27; antes DNS-only). Caddy emite certificado Let's Encrypt en el origen y confía en `CF-Connecting-IP` solo desde rangos de Cloudflare (`trusted_proxies`); Cloudflare SSL/TLS en Full (strict). Verificar la IP real en los logs de Caddy y con un pedido de prueba Adcombo.
 5. Verificar `/api/health`, `/api/ready`, TLS y CORS desde `https://app.levertools.com`.
 6. Respaldos: snapshots EBS periódicos + `pg_dump` programado; probar restauración. Configurar reinicio de contenedores y monitoreo básico (logs/health).
 7. Actualizaciones: nuevo build de imagen + `docker compose up -d api`; migraciones compatibles hacia atrás; rollback a imagen anterior si falla.
@@ -146,7 +146,7 @@ El runbook de la sección 5 se concreta en [`../requirements/12-ec2-single-insta
 2. Instalar Docker Engine + Compose y Caddy en el host; crear `/opt/levertools` con `docker-compose.yml`, `backend.env` y `postgres.env` con permisos `600`.
 3. Levantar solo los 2 contenedores `postgres` y `api` (imagen `levertools-api:<tag>` + `postgres:19.0-alpine`); PostgreSQL sin puerto público y API en `127.0.0.1:3000`.
 4. Ejecutar migraciones con `docker compose run --rm api node dist/db/migrate-cli.js`; restaurar dump si se migran datos.
-5. Configurar Caddyfile `api.levertools.com { reverse_proxy 127.0.0.1:3000 }` y systemd; DNS `A api` DNS-only a la Elastic IP en Cloudflare.
+5. Configurar Caddyfile (`trusted_proxies` con rangos de Cloudflare + `client_ip_headers CF-Connecting-IP`; `api.levertools.com { reverse_proxy 127.0.0.1:3000; log }`) y systemd; DNS `A api` proxied a la Elastic IP en Cloudflare (SSL Full strict). Fuente: `Backend/deploy/Caddyfile`.
 6. Desplegar el frontend en Cloudflare Workers Static Assets con `VITE_API_URL=https://api.levertools.com` y conectar `app.levertools.com`.
 7. Configurar backup `pg_dump` + snapshots EBS, probar restauración y validar `/api/health`, `/api/ready`, TLS, login, OTP Resend y publicación de funnels.
 

@@ -86,7 +86,7 @@ No son secretas salvo las marcadas:
 | `CLOUDFRONT_MULTI_TENANT_DISTRIBUTION_ID`, `CLOUDFRONT_CONNECTION_GROUP_ID`, `CLOUDFRONT_ROUTING_ENDPOINT` | IDs/endpoint de la base CloudFront; salen de `terraform output`. |
 | `CLOUDFRONT_PLATFORM_DOMAIN` | `levertools-sand.website`. |
 | `CORS_ORIGINS`, `PUBLIC_APP_URL` | `https://app.levertools.com` / frontend en Cloudflare. |
-| `TRUST_PROXY` | `true` detrás de Caddy. |
+| `TRUST_PROXY` | `1` (numérico) detrás de Caddy; Caddy resuelve la IP real tras Cloudflare con `trusted_proxies` + `CF-Connecting-IP`. |
 | `DATABASE_URL` / credenciales DB | Secreto en el host. |
 
 ## Bloqueo antes de Fase 3

@@ -1,6 +1,6 @@
 # Despliegue de backend y PostgreSQL en una sola EC2 (AWS)
 
-- **Estado**: **backend + PostgreSQL desplegados el 2026-12-27** en la EC2 `lt-prod-backend` (`us-east-2`, IP pública `3.136.206.242`, `api` y `postgres` healthy, migraciones aplicadas). TLS de `api.levertools.com` pendiente del registro DNS `A` manual (Caddy ya activo reintentando Let's Encrypt).
+- **Estado**: **backend + PostgreSQL desplegados el 2026-12-27** en la EC2 `lt-prod-backend` (`us-east-2`, IP pública `3.136.206.242`, `api` y `postgres` healthy, migraciones aplicadas). `https://api.levertools.com` responde vía **proxy de Cloudflare** (Caddy con Let's Encrypt en el origen); IP real del visitante resuelta en Caddy con `trusted_proxies` + `CF-Connecting-IP` (Opción 2, ver §4.1).
 - **Alcance**: **solo backend + PostgreSQL + Caddy en una única EC2** (Terraform/EC2). **El frontend React/Vite queda fuera de alcance**: no forma parte del stack Docker/EC2 y se despliega manualmente por separado en Cloudflare (ver §8).
 - **Relacionado**: `10-docker-runtime.md`, `02-api-contract.md`, `04-security.md`, `../architecture/02-system.md`, `../decisions/0007-backend-single-ec2-docker.md`, `../infrastructure/02-architecture.md`, `../infrastructure/06-domains-ssl.md`, `../infrastructure/09-iam-and-credentials.md`, `../infrastructure/12-validation-and-runbooks.md`.
 
@@ -22,7 +22,8 @@ Desplegar de forma profesional, reproducible, segura y operable **solo el stack 
 FUERA DE ALCANCE (despliegue manual y separado): Front React/Vite → Cloudflare (app.levertools.com)
 
 DNS (registro manual, no bloquea el apply)
-└── api.levertools.com  ──> A DNS-only ──> Elastic IP EC2 us-east-2
+└── api.levertools.com ──> A proxied (Cloudflare) ──> Elastic IP EC2 us-east-2
+    (Caddy confia en CF-Connecting-IP solo desde rangos de Cloudflare → Express ve la IP real)
 
 EC2 única (Amazon Linux 2023 o Ubuntu 24.04 LTS)
 ├── Caddy en host (systemd, 80/443, Let's Encrypt)
@@ -59,7 +60,7 @@ Se añadirá el módulo Terraform `modules/ec2-backend` y se integrará en `envi
 | --- | --- | --- |
 | EC2 | `lt-prod-backend` | `t3.medium` (2 vCPU, 4 GB) recomendado; `t3.small` solo si hay restricción de coste y la imagen se compila fuera. AMI Amazon Linux 2023 o Ubuntu 24.04 LTS. |
 | Subred | Default VPC / subred pública `us-east-2` | Asociar Elastic IP. SCP regional permite recursos regionales solo en `us-east-2`. |
-| Elastic IP | `lt-prod-backend-eip` | Asociada a la EC2; DNS `api.levertools.com` tipo `A`, **DNS-only**. |
+| Elastic IP | `lt-prod-backend-eip` | Asociada a la EC2; DNS `api.levertools.com` tipo `A` **proxied en Cloudflare** (nube naranja); la IP real del cliente se resuelve en Caddy con `trusted_proxies` + `CF-Connecting-IP`. |
 | Security Group | `lt-prod-backend-sg` | Entrada 80/443 desde `0.0.0.0/0` y `::/0`; 22 solo desde IP de administrador (o sin 22 si se usa SSM); salida HTTPS/DNS necesaria. Nunca abrir 3000, 5432 ni 5433 a internet. |
 | Disco raíz | gp3 cifrado | 20–30 GB; SO, Docker y logs con rotación. |
 | Disco de datos | gp3 cifrado | 30–40 GB mínimo, montado en `/mnt/levertools-data`; contiene `postgres/` y `backups/`. |
@@ -95,14 +96,16 @@ Comprobación real con AWS CLI (simulación IAM) y estado tras el apply:
 | Hostname | Destino | DNS | TLS |
 | --- | --- | --- | --- |
 | `app.levertools.com` | **Fuera de alcance** (frontend manual, no incluido en este despliegue) | — | — |
-| `api.levertools.com` | Elastic IP EC2 `3.136.206.242` (Caddy) | `A`, **DNS-only** (registro manual) | Caddy + Let's Encrypt |
+| `api.levertools.com` | Elastic IP EC2 `3.136.206.242` (Caddy) | `A`, **proxied en Cloudflare** (nube naranja, registro manual) | Cloudflare → Caddy + Let's Encrypt (modo SSL **Full (strict)**) |
 
-- El registro DNS `A api.levertools.com` → `3.136.206.242` (DNS-only, sin proxy) es manual y lo crea el propietario del dominio; hasta que exista, Caddy reintenta Let's Encrypt y el backend se valida en la instancia por `http://127.0.0.1:3000`.
+- **Decisión (2026-12-27)**: `api.levertools.com` se mantiene **proxied en Cloudflare** para tener WAF/rate limiting de edge, mitigación DDoS y ocultar la IP del origen. El registro `A api` → `3.136.206.242` es manual; Cloudflare termina el TLS del cliente y reenvía al origen (Caddy tiene su propio certificado Let's Encrypt válido, por lo que el modo SSL debe ser **Full (strict)**).
+- **IP real del visitante**: Caddy configura `trusted_proxies` con los rangos oficiales de Cloudflare (`cloudflare.com/ips-v4` e `/ips-v6`) y `client_ip_headers CF-Connecting-IP`. Solo si el peer TCP es Cloudflare se acepta `CF-Connecting-IP`; Caddy reescribe `X-Forwarded-For` con esa IP y Express (`TRUST_PROXY=1`, confía en Caddy) obtiene la IP real en `req.ip`. Así Adcombo recibe la IP del visitante (no la del edge de Cloudflare/EE. UU.), y rate limiting, `ip_hash` y logs usan la IP real.
+- **Anti-spoofing**: un cliente que conecte directo a `3.136.206.242` no está en `trusted_proxies`; su cabecera `CF-Connecting-IP` se ignora y se usa su IP real. No subir `TRUST_PROXY` a 2 ni confiar en `X-Forwarded-For` sin validar el peer.
+- **Mantenimiento**: si Cloudflare publica rangos nuevos, actualizar la lista de `trusted_proxies` en `Backend/deploy/Caddyfile` y en `/etc/caddy/Caddyfile` de la EC2 y recargar Caddy (`sudo systemctl reload caddy`). Cambian rara vez.
+- **Hardening pendiente (requiere aprobación)**: restringir el SG de la EC2 (80/443) a los rangos de Cloudflare y/o activar Authenticated Origin Pulls (mTLS Cloudflare → Caddy) para que el origen no sea accesible saltándose Cloudflare. Mientras tanto, el origen sigue escuchando en 80/443 para cualquier IP.
 - Cuando el frontend manual esté publicado en `app.levertools.com`, ambos hostnames comparten el dominio registrable `levertools.com`; la cookie de sesión `SameSite=Lax` funciona entre ambos.
 - `PUBLIC_APP_URL` y `CORS_ORIGINS` quedan con `https://app.levertools.com` como valor previsto; si el frontend manual usa otro origen, actualizar esas variables en `/opt/levertools/backend.env` y reiniciar `api`.
-- `api.levertools.com` debe ser **DNS-only** para conservar la IP real del visitante (necesaria para Adcombo, rate limiting y logs) y permitir Let's Encrypt en Caddy.
 - No crear ni modificar el wildcard de `levertools-sand.website` ni los tenants de CloudFront existentes.
-- Si no se dispone de acceso a Cloudflare DNS: un administrador debe crear manualmente el registro `A api` → Elastic IP (DNS-only); no es bloqueante para el backend.
 - **Sobre usar una dirección por defecto de AWS para el API**: la EC2 expone IP pública y DNS público, pero no proporciona un certificado TLS gestionado para ese nombre. Usar `http://<ip>:3000` o el DNS público de EC2 solo sirve para pruebas internas sin cookies/OTP; no es aceptable para producción porque el frontend HTTPS en Workers bloquearía mixed content y la cookie sería cross-site. Para producción se exige un hostname HTTPS del dominio `levertools.com` (recomendado `api.levertools.com`).
 - No usar `app.levertools.com` para el API: ese hostname pertenece al frontend.
 
@@ -112,13 +115,25 @@ Comprobación real con AWS CLI (simulación IAM) y estado tras el apply:
 - Configuración en `/etc/caddy/Caddyfile`:
 
 ```caddyfile
+# Opciones globales: confiar solo en los rangos oficiales de Cloudflare y tomar
+# la IP del cliente de CF-Connecting-IP (ver Backend/deploy/Caddyfile para la lista completa).
+{
+    servers {
+        trusted_proxies static <rangos IPv4/IPv6 de Cloudflare>
+        client_ip_headers CF-Connecting-IP
+    }
+}
+
 api.levertools.com {
     reverse_proxy 127.0.0.1:3000
+    log
 }
 ```
 
-- Caddy escucha 80/443, obtiene y renueva certificados Let's Encrypt automáticamente y redirige HTTP a HTTPS.
+- La lista completa y actualizada de rangos está en `Backend/deploy/Caddyfile` (fuente: `https://www.cloudflare.com/ips-v4` y `/ips-v6`).
+- Caddy escucha 80/443, obtiene y renueva certificados Let's Encrypt automáticamente y redirige HTTP a HTTPS. Con Cloudflare proxied, la validación ACME puede llegar a través del proxy; el certificado del origen es el que usa Cloudflare en modo Full (strict).
 - Certificados y estado en `/var/lib/caddy`; el puerto 80 debe estar accesible para el challenge ACME.
+- El acceso `log` escribe logs de acceso JSON en journald (`journalctl -u caddy`); el campo `client_ip` es la IP real resuelta y `remote_ip` el peer inmediato (edge de Cloudflare o cliente directo).
 - Si Caddy no puede obtener certificado, revisar DNS `A` (debe resolver a la Elastic IP), puertos 80/443 y logs de Caddy; no exponer el puerto 3000 como alternativa.
 - El contenedor `api` no publica TLS ni 443.
 
@@ -182,7 +197,7 @@ Archivos en la EC2 (no en Git):
 | `PUBLIC_APP_URL` | `https://app.levertools.com` |
 | `PUBLIC_API_URL` | `https://api.levertools.com` |
 | `CORS_ORIGINS` | `https://app.levertools.com` |
-| `TRUST_PROXY` | `1` (Caddy es un salto; es numérico en `src/config.ts`) |
+| `TRUST_PROXY` | `1` (Caddy es el único salto de confianza; Caddy ya resuelve la IP real del cliente tras Cloudflare y reescribe `X-Forwarded-For`; es numérico en `src/config.ts`) |
 | `MAIL_TRANSPORT` | `resend` |
 | `RESEND_API_KEY` | API key de Resend (secreto) |
 | `MAIL_FROM` | `no-reply@levertools.com` o remitente de dominio verificado |
@@ -255,6 +270,8 @@ El frontend React/Vite **no forma parte de este despliegue ni del stack Docker/E
   - `levertools-agent` solo con política acotada de despliegue; rotar claves de arranque cuando se migre a SSO/roles.
 - Red:
   - SG solo 80/443 públicos y 22 restringido a IP de administrador (o SSM sin 22 público).
+  - **Cloudflare delante del API (proxied)**: WAF/reglas gestionadas, rate limiting de edge, Bot Fight Mode y mitigación DDoS; oculta la IP del origen. SSL/TLS de Cloudflare en modo **Full (strict)** (Caddy tiene Let's Encrypt válido). Caddy solo confía en `CF-Connecting-IP` desde los rangos oficiales de Cloudflare (`trusted_proxies`); el resto de clientes usa su IP real de TCP.
+  - **Endurecimiento pendiente (requiere aprobación)**: restringir el SG 80/443 a los rangos de Cloudflare y/o activar Authenticated Origin Pulls (mTLS) para que nadie pueda saltarse el proxy conectando directo a `3.136.206.242`.
   - PostgreSQL sin puerto público; API solo en `127.0.0.1:3000`.
   - Host firewall opcional (UFW/nftables) alineado con SG; no duplicar reglas contradictorias.
 - Host:
@@ -267,7 +284,8 @@ El frontend React/Vite **no forma parte de este despliegue ni del stack Docker/E
   - `postgres` sin puertos publicados, volumen dedicado.
   - Imágenes con tag inmutable; no usar solo `latest`; limpiar imágenes viejas tras validar.
 - Aplicación:
-  - `TRUST_PROXY=1` detrás de Caddy; no confiar en `X-Forwarded-For` de internet directa.
+  - `TRUST_PROXY=1` detrás de Caddy (Caddy es el único salto de confianza; él resuelve la IP real tras Cloudflare y reescribe `X-Forwarded-For`). No subir a `TRUST_PROXY=2` ni confiar en `X-Forwarded-For` de internet directa.
+  - La IP que se envía a Adcombo, el rate limiting, `ip_hash` y los logs usan `req.ip`; todos dependen de que `trusted_proxies`/`CF-Connecting-IP` estén bien configurados en Caddy. Verificar tras cambios de proxy con un pedido de prueba (Adcombo debe ver la IP del visitante, no la de Cloudflare/EE. UU.).
   - HTTPS obligatorio en producción; cookies `Secure`/`HttpOnly`/`SameSite`.
   - `CORS_ORIGINS` exacto al frontend; `/api/public/*` mantiene su política abierta sin credenciales.
   - Rate limiting: con una sola instancia el store en memoria funciona, pero se pierde al reiniciar; Redis sigue siendo opcional/futuro para límites distribuidos y multi-instancia.
@@ -298,7 +316,7 @@ El stage `migrate` actual ejecuta `npm run db:migrate` (`tsx`), pero el stage `b
 5. Construir/transferir imagen `levertools-api:<version>`; no subir secretos en el build.
 6. Levantar `postgres`, esperar healthy; restaurar dump si aplica; ejecutar migraciones y sync-skills.
 7. Levantar `api`; verificar health/ready.
-8. Crear el registro DNS `A api` DNS-only → Elastic IP (manual) y verificar Caddy/TLS con `https://api.levertools.com`. Mientras no exista el DNS, validar en la instancia por `http://127.0.0.1:3000/api/health` y `/api/ready`.
+8. Crear el registro DNS `A api` proxied en Cloudflare → Elastic IP (manual), poner SSL/TLS en Full (strict) y verificar Caddy/TLS con `https://api.levertools.com`. Mientras no exista el DNS, validar en la instancia por `http://127.0.0.1:3000/api/health` y `/api/ready`. Verificar que el `client_ip` de los logs de Caddy sea la IP real del visitante (ver §15).
 9. Republicar funnels existentes y validar flujo de lead/Adcombo/OTP.
 
 El frontend no es un paso de este release: se despliega manualmente por separado.
@@ -354,7 +372,7 @@ El frontend no es un paso de este release: se despliega manualmente por separado
 ## 15. Entregables de implementación
 
 - [x] `Backend/infrastructure/terraform/modules/ec2-backend/` (EC2, EBS, EIP, SG, IAM role/instance profile, user_data, outputs).
-- [x] Integración del módulo en `environments/production` y `terraform plan` validado (9 recursos a crear, 0 a cambiar/eliminar). **Apply pendiente** por falta de permisos IAM (`CreateRole`/`CreateInstanceProfile`/`AddRoleToInstanceProfile`/`PutRolePolicy`/`PassRole`).
+- [x] Integración del módulo en `environments/production` y `terraform apply` ejecutado el 2026-12-27 (9 recursos creados; ver estado verificado).
 - [x] `Backend/deploy/docker-compose.prod.yml` con `api` + `postgres` y red interna `lever-net`.
 - [x] `Backend/deploy/Caddyfile` y `Backend/deploy/README.md` con instrucciones de Caddy en host y layout en `/opt/levertools`.
 - [x] `Backend/deploy/backend.env.example` y `postgres.env.example` con placeholders.
@@ -362,7 +380,9 @@ El frontend no es un paso de este release: se despliega manualmente por separado
 - [x] Dockerfile/stage `migrate` corregido a `node dist/db/migrate-cli.js`.
 - [ ] Frontend: **fuera de alcance**, despliegue manual y separado (no se incluye en este stack).
 - [x] Aplicar Terraform y desplegar EC2/API/PostgreSQL/Caddy (apply 2026-12-27: 9 recursos creados; `api` + `postgres` healthy; Caddy activo).
-- [ ] Registro DNS `A api.levertools.com` → `3.136.206.242` (DNS-only, manual) y verificación TLS con Let's Encrypt.
+- [x] Registro DNS `A api.levertools.com` → `3.136.206.242` proxied en Cloudflare (manual) y TLS de Caddy (Let's Encrypt emitido el 2026-12-27; `https://api.levertools.com/api/health` responde 200 a través del proxy).
+- [x] Opción 2 de IP real: `Caddyfile` con `trusted_proxies` (rangos oficiales de Cloudflare) + `client_ip_headers CF-Connecting-IP` + acceso `log`; validado en la EC2 (ver estado verificado).
+- [ ] Endurecimiento de origen (requiere aprobación): SG 80/443 solo rangos de Cloudflare y/o Authenticated Origin Pulls; activar WAF/reglas gestionadas, rate limiting y Bot Fight Mode en Cloudflare; confirmar SSL/TLS Full (strict) en el dashboard.
 - [ ] Backups automáticos (`pg_dump` + snapshots EBS) y prueba de restauración.
 - [x] Documentación de variables/secretos y actualización de `docs/infrastructure/02-architecture.md`, `06-domains-ssl.md`, `09-iam-and-credentials.md`, ADR 0007 y `requirements/10-docker-runtime.md`.
 - [ ] Validación end-to-end con TLS/DNS y flujos de negocio (ver §16).
@@ -379,7 +399,13 @@ El frontend no es un paso de este release: se despliega manualmente por separado
 - **API**: `levertools-api:prod` healthy, publicada solo en `127.0.0.1:3000`; `GET /api/health` → `{"status":"ok"}` y `GET /api/ready` → `{"status":"ready","database":"ok","redis":"not_configured"}`. Aviso esperado en logs: `Redis missing for rate limiting` (store en memoria; Redis es opcional).
 - **Rol de instancia**: `aws sts get-caller-identity` en la EC2 devuelve `assumed-role/levertools-backend-role/i-081c6c9bb1271be78`; lectura S3 `sites/*` verificada.
 - **Secretos**: `/opt/levertools/backend.env` y `/opt/levertools/postgres.env` creados en la EC2 con `chmod 600` y secretos nuevos (`SESSION_SECRET`, `CSRF_SECRET`, `ENCRYPTION_KEY_B64`, password de PostgreSQL); `RESEND_API_KEY` y `BUILDER_IA_DEEPSEEK` tomados del `.env` local. No están en Git.
-- **Caddy**: activo (`systemctl enable --now caddy`) con `/etc/caddy/Caddyfile`; TLS pendiente porque `api.levertools.com` aún no resuelve (NXDOMAIN). No hay token Cloudflare: el registro DNS `A` es manual.
+- **Caddy + Cloudflare (2026-12-27)**: `api.levertools.com` resuelve a IPs de Cloudflare (proxied). Caddy v2.11.9 activo con `/etc/caddy/Caddyfile` actualizado: bloque global `servers { trusted_proxies static <15 rangos IPv4 + 7 IPv6 de Cloudflare>; client_ip_headers CF-Connecting-IP }`, `reverse_proxy 127.0.0.1:3000` y `log` (access log JSON en journald). Certificado Let's Encrypt del origen emitido (`certificate obtained successfully`).
+- **Verificación de IP real (Opción 2)**: con `TRUST_PROXY=1` y la config anterior:
+  - Petición vía Cloudflare desde la IP del operador (`179.6.35.155`): Caddy registra `remote_ip=172.68.12.233` (edge de Cloudflare), `client_ip=179.6.35.155` y reenvía `X-Forwarded-For: 179.6.35.155` → Express `req.ip` = IP real del visitante.
+  - Petición directa al origen (`--resolve api.levertools.com:443:3.136.206.242`) con `CF-Connecting-IP: 1.2.3.4` y `X-Forwarded-For: 1.2.3.4` falseados: `remote_ip=179.6.35.155`, `client_ip=179.6.35.155` (cabeceras falseadas ignoradas porque el peer no está en `trusted_proxies`).
+  - Causa raíz del bug de Adcombo: con Cloudflare proxied y `TRUST_PROXY=1` sin `trusted_proxies` en Caddy, `req.ip` era la IP del edge de Cloudflare (EE. UU., p. ej. `…-MIA`); Adcombo recibía esa IP en el campo `ip`. Corregido sin cambios de código del backend.
+- **Cloudflare (manual en dashboard)**: confirmar SSL/TLS **Full (strict)**, activar WAF/reglas gestionadas, rate limiting y Bot Fight Mode. No hay token Cloudflare en el entorno.
+- **Pendiente**: endurecer origen (SG a rangos Cloudflare / Authenticated Origin Pulls), backups automáticos + prueba de restauración, rollback y validación end-to-end con un pedido de prueba.
 - **`user_data` corregido**: el script corregido se aplicó también en Terraform (update in-place de `aws_instance` con stop/start, 45 s). Segundo `terraform plan` tras el cambio: **`No changes. Your infrastructure matches the configuration.`**
 - **Reinicio validado**: tras el stop/start de la instancia, Docker, Caddy, la EIP (`3.136.206.242`), el montaje de `/mnt/levertools-data` y ambos contenedores (`api` y `postgres` healthy) volvieron automáticamente; `schema_migrations` conserva las 16 migraciones.
 - **Pendiente**: registro DNS + TLS, backups automáticos + prueba de restauración, rollback y validación end-to-end.
@@ -389,8 +415,10 @@ El frontend no es un paso de este release: se despliega manualmente por separado
 - [x] `terraform apply` crea una sola EC2 `us-east-2`, EIP, EBS cifrado, SG e instance profile (9 recursos). Segundo `terraform plan` sin drift: `No changes.`
 - [x] Solo hay 2 imágenes/contenedores de aplicación en la EC2: `levertools-api:prod` y `postgres:19.0-alpine`; Caddy corre como servicio del host.
 - [x] `docker compose ps` muestra `api` y `postgres` healthy; API solo en `127.0.0.1:3000` y PostgreSQL sin puertos publicados.
-- [ ] `https://api.levertools.com/api/health` y `/api/ready` responden 200 con certificado Let’s Encrypt válido y HTTP→HTTPS (**pendiente del registro DNS `A` manual**; por loopback en la instancia ya responden 200).
-- [ ] `https://api.levertools.com` no está proxied (DNS-only) y el backend ve la IP real del cliente (`TRUST_PROXY=1` un salto).
+- [x] `https://api.levertools.com/api/health` y `/api/ready` responden 200 (vía Cloudflare proxied; Caddy con certificado Let's Encrypt en el origen).
+- [x] El backend ve la IP real del cliente con Cloudflare proxied: Caddy `trusted_proxies` + `CF-Connecting-IP` resuelven `client_ip=179.6.35.155` en peticiones proxied y descartan cabeceras falseadas en conexiones directas al origen; `TRUST_PROXY=1` sigue siendo un solo salto (Caddy).
+- [ ] Endurecimiento de origen: SG 80/443 restringido a rangos de Cloudflare / Authenticated Origin Pulls, y reglas WAF/rate limiting/Bot Fight Mode activas en Cloudflare.
+- [ ] Pedido de prueba real en Adcombo registra la IP del visitante (no una IP de EE. UU. de Cloudflare).
 - [ ] Frontend `app.levertools.com` sirve la SPA y llama a `https://api.levertools.com` (**fuera de alcance: despliegue manual**).
 - [ ] Registro con OTP real por Resend, verificación y reset con código funcionan (el usuario demo no se siembra: `SEED_DEMO=false`).
 - [ ] Un funnel publicado actualizado usa `https://api.levertools.com` y un pedido de prueba/lead funciona desde el dominio publicado.

@@ -56,3 +56,10 @@ Se mantiene la decisión de una sola EC2 en `us-east-2` sin ALB/ECS/RDS, con est
 - **Rutas**: `app.levertools.com` (Workers) + `api.levertools.com` (A DNS-only → Elastic IP EC2) comparten `levertools.com`, manteniendo cookies same-site. Una dirección por defecto de EC2 no ofrece HTTPS/cookie same-site adecuados para producción; solo sirve para pruebas internas.
 - **Migraciones**: `docker compose run --rm api node dist/db/migrate-cli.js`; el target `migrate` del Dockerfile queda pendiente de corregir o de no usarse.
 - **Fuente de verdad detallada**: [`requirements/12-ec2-single-instance-deployment.md`](../requirements/12-ec2-single-instance-deployment.md), con recursos Terraform, compose, variables, backups, hardening, release/rollback y checklist de aceptación.
+
+## Actualización 2026-12-27 — API proxied en Cloudflare e IP real en Caddy
+
+- **Rutas**: `api.levertools.com` pasa de DNS-only a **proxied en Cloudflare** (nube naranja) para añadir WAF/rate limiting de edge, mitigación DDoS y ocultar la IP del origen. `app.levertools.com` (frontend manual en Workers) sigue fuera de la EC2.
+- **IP real del cliente**: con Cloudflare proxied y `TRUST_PROXY=1`, Express tomaba la IP del edge de Cloudflare (EE. UU.) como `req.ip` y Adcombo recibía esa IP. Se corrige en Caddy: bloque global `servers { trusted_proxies static <rangos oficiales Cloudflare>; client_ip_headers CF-Connecting-IP }` + `reverse_proxy 127.0.0.1:3000` + `log`. Caddy solo acepta `CF-Connecting-IP` de peers de Cloudflare y reescribe `X-Forwarded-For`; `TRUST_PROXY=1` (un solo salto de confianza, Caddy) se mantiene.
+- **Seguridad adicional**: Cloudflare SSL/TLS **Full (strict)**; pendiente restringir SG 80/443 a rangos de Cloudflare y/o Authenticated Origin Pulls y activar reglas WAF/rate limiting/Bot Fight Mode en el dashboard.
+- **Verificado**: vía Cloudflare `client_ip=179.6.35.155` (IP real) con `remote_ip` de edge; conexión directa con `CF-Connecting-IP` falseado usa la IP real del peer.
