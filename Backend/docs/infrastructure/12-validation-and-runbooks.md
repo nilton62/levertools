@@ -146,7 +146,7 @@ El runbook de la sección 5 se concreta en [`../requirements/12-ec2-single-insta
 2. Instalar Docker Engine + Compose y Caddy en el host; crear `/opt/levertools` con `docker-compose.yml`, `backend.env` y `postgres.env` con permisos `600`.
 3. Levantar solo los 2 contenedores `postgres` y `api` (imagen `levertools-api:<tag>` + `postgres:19.0-alpine`); PostgreSQL sin puerto público y API en `127.0.0.1:3000`.
 4. Ejecutar migraciones con `docker compose run --rm api node dist/db/migrate-cli.js`; restaurar dump si se migran datos.
-5. Configurar Caddyfile (`trusted_proxies` con rangos de Cloudflare + `client_ip_headers CF-Connecting-IP`; `api.levertools.com { reverse_proxy 127.0.0.1:3000; log }`) y systemd; DNS `A api` proxied a la Elastic IP en Cloudflare (SSL Full strict). Fuente: `Backend/deploy/Caddyfile`.
+5. Configurar Caddyfile (`trusted_proxies` con rangos de Cloudflare + `client_ip_headers CF-Connecting-IP`; `api.levertools.com { reverse_proxy 127.0.0.1:3000 { header_up X-Forwarded-For {client_ip} }; log }`) y systemd; DNS `A api` proxied a la Elastic IP en Cloudflare (SSL Full strict). Fuente: `Backend/deploy/Caddyfile`. Verificar en los logs de la API que `x-forwarded-for` es un único valor con la IP real (no `<ip>, <edge Cloudflare>`).
 6. Desplegar el frontend en Cloudflare Workers Static Assets con `VITE_API_URL=https://api.levertools.com` y conectar `app.levertools.com`.
 7. Configurar backup `pg_dump` + snapshots EBS, probar restauración y validar `/api/health`, `/api/ready`, TLS, login, OTP Resend y publicación de funnels.
 

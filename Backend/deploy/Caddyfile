@@ -17,6 +17,11 @@
 }
 
 api.levertools.com {
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:3000 {
+		# Sin esto reverse_proxy anade la IP del peer (edge de Cloudflare) al
+		# final del X-Forwarded-For y Express (TRUST_PROXY=1) toma esa IP de
+		# EE. UU. como req.ip. {client_ip} es la IP real ya resuelta arriba.
+		header_up X-Forwarded-For {client_ip}
+	}
 	log
 }

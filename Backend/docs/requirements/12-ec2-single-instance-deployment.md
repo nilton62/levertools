@@ -125,12 +125,15 @@ Comprobación real con AWS CLI (simulación IAM) y estado tras el apply:
 }
 
 api.levertools.com {
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:3000 {
+        header_up X-Forwarded-For {client_ip}
+    }
     log
 }
 ```
 
 - La lista completa y actualizada de rangos está en `Backend/deploy/Caddyfile` (fuente: `https://www.cloudflare.com/ips-v4` y `/ips-v6`).
+- **`header_up X-Forwarded-For {client_ip}` es imprescindible**: sin él, el `reverse_proxy` de Caddy añade la IP del peer (edge de Cloudflare) al final del `X-Forwarded-For` (`<visitante>, <edge>`) y Express con `TRUST_PROXY=1` toma esa IP de EE. UU. como `req.ip` (bug confirmado en logs de la API y corregido el 2026-12-27). Con `header_up`, Express recibe un único valor: la IP real resuelta por Caddy.
 - Caddy escucha 80/443, obtiene y renueva certificados Let's Encrypt automáticamente y redirige HTTP a HTTPS. Con Cloudflare proxied, la validación ACME puede llegar a través del proxy; el certificado del origen es el que usa Cloudflare en modo Full (strict).
 - Certificados y estado en `/var/lib/caddy`; el puerto 80 debe estar accesible para el challenge ACME.
 - El acceso `log` escribe logs de acceso JSON en journald (`journalctl -u caddy`); el campo `client_ip` es la IP real resuelta y `remote_ip` el peer inmediato (edge de Cloudflare o cliente directo).
@@ -399,11 +402,12 @@ El frontend no es un paso de este release: se despliega manualmente por separado
 - **API**: `levertools-api:prod` healthy, publicada solo en `127.0.0.1:3000`; `GET /api/health` → `{"status":"ok"}` y `GET /api/ready` → `{"status":"ready","database":"ok","redis":"not_configured"}`. Aviso esperado en logs: `Redis missing for rate limiting` (store en memoria; Redis es opcional).
 - **Rol de instancia**: `aws sts get-caller-identity` en la EC2 devuelve `assumed-role/levertools-backend-role/i-081c6c9bb1271be78`; lectura S3 `sites/*` verificada.
 - **Secretos**: `/opt/levertools/backend.env` y `/opt/levertools/postgres.env` creados en la EC2 con `chmod 600` y secretos nuevos (`SESSION_SECRET`, `CSRF_SECRET`, `ENCRYPTION_KEY_B64`, password de PostgreSQL); `RESEND_API_KEY` y `BUILDER_IA_DEEPSEEK` tomados del `.env` local. No están en Git.
-- **Caddy + Cloudflare (2026-12-27)**: `api.levertools.com` resuelve a IPs de Cloudflare (proxied). Caddy v2.11.9 activo con `/etc/caddy/Caddyfile` actualizado: bloque global `servers { trusted_proxies static <15 rangos IPv4 + 7 IPv6 de Cloudflare>; client_ip_headers CF-Connecting-IP }`, `reverse_proxy 127.0.0.1:3000` y `log` (access log JSON en journald). Certificado Let's Encrypt del origen emitido (`certificate obtained successfully`).
+- **Caddy + Cloudflare (2026-12-27)**: `api.levertools.com` resuelve a IPs de Cloudflare (proxied). Caddy v2.11.9 activo con `/etc/caddy/Caddyfile` actualizado: bloque global `servers { trusted_proxies static <15 rangos IPv4 + 7 IPv6 de Cloudflare>; client_ip_headers CF-Connecting-IP }`, `reverse_proxy 127.0.0.1:3000 { header_up X-Forwarded-For {client_ip} }` y `log` (access log JSON en journald). Certificado Let's Encrypt del origen emitido (`certificate obtained successfully`).
 - **Verificación de IP real (Opción 2)**: con `TRUST_PROXY=1` y la config anterior:
-  - Petición vía Cloudflare desde la IP del operador (`179.6.35.155`): Caddy registra `remote_ip=172.68.12.233` (edge de Cloudflare), `client_ip=179.6.35.155` y reenvía `X-Forwarded-For: 179.6.35.155` → Express `req.ip` = IP real del visitante.
-  - Petición directa al origen (`--resolve api.levertools.com:443:3.136.206.242`) con `CF-Connecting-IP: 1.2.3.4` y `X-Forwarded-For: 1.2.3.4` falseados: `remote_ip=179.6.35.155`, `client_ip=179.6.35.155` (cabeceras falseadas ignoradas porque el peer no está en `trusted_proxies`).
-  - Causa raíz del bug de Adcombo: con Cloudflare proxied y `TRUST_PROXY=1` sin `trusted_proxies` en Caddy, `req.ip` era la IP del edge de Cloudflare (EE. UU., p. ej. `…-MIA`); Adcombo recibía esa IP en el campo `ip`. Corregido sin cambios de código del backend.
+  - Primera iteración (sin `header_up`): los logs de la API mostraron `x-forwarded-for = 179.6.35.155, 104.22.86.181` (visitante + edge de Cloudflare); Express tomaba la IP del edge (EE. UU.) → el bug persistía. Se añadió `header_up X-Forwarded-For {client_ip}`.
+  - Petición vía Cloudflare (`/api/health?via=fix1`, IP del operador `179.6.35.155`): logs de la API → `x-forwarded-for = 179.6.35.155` (un único valor) → `req.ip` = IP real del visitante. Logs de Caddy: `remote_ip=172.68.12.233` (edge), `client_ip=179.6.35.155`.
+  - Petición directa al origen (`--resolve api.levertools.com:443:3.136.206.242`) con `CF-Connecting-IP: 1.2.3.4` y `X-Forwarded-For: 1.2.3.4` falseados (`/api/health?via=fix2`): logs de la API → `x-forwarded-for = 179.6.35.155` (IP TCP real del peer); cabeceras falseadas ignoradas porque el peer no está en `trusted_proxies`.
+  - Causa raíz del bug de Adcombo: con Cloudflare proxied y `TRUST_PROXY=1`, `req.ip` era la IP del edge de Cloudflare (EE. UU., p. ej. `…-MIA`); Adcombo recibía esa IP en el campo `ip`. Corregido sin cambios de código del backend. Los pedidos ya creados conservan la IP anterior; los nuevos usan la IP real.
 - **Cloudflare (manual en dashboard)**: confirmar SSL/TLS **Full (strict)**, activar WAF/reglas gestionadas, rate limiting y Bot Fight Mode. No hay token Cloudflare en el entorno.
 - **Pendiente**: endurecer origen (SG a rangos Cloudflare / Authenticated Origin Pulls), backups automáticos + prueba de restauración, rollback y validación end-to-end con un pedido de prueba.
 - **`user_data` corregido**: el script corregido se aplicó también en Terraform (update in-place de `aws_instance` con stop/start, 45 s). Segundo `terraform plan` tras el cambio: **`No changes. Your infrastructure matches the configuration.`**
