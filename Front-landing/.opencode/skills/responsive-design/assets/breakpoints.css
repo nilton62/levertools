@@ -1,0 +1,106 @@
+/*
+ * Breakpoints y utilidades responsive.
+ * Nota: las custom properties NO funcionan dentro de @media.
+ * Usa los valores literales de la tabla o @custom-media con PostCSS.
+ *
+ * Escala: 480 / 640 / 768 / 1024 / 1280 / 1440
+ */
+
+:root {
+  /* Tipografía fluida */
+  --text-sm: clamp(0.75rem, 0.72rem + 0.15vw, 0.875rem);
+  --text-base: clamp(0.875rem, 0.8rem + 0.35vw, 1rem);
+  --text-lg: clamp(1.125rem, 1rem + 0.6vw, 1.5rem);
+  --text-xl: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+  --text-hero: clamp(2rem, 1.4rem + 3vw, 3rem);
+
+  /* Espaciado fluido */
+  --space-section: clamp(32px, 6vw, 64px);
+
+  /* Contenedor */
+  --container-max: 1280px;
+  --container-pad: 16px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --container-pad: 32px;
+  }
+}
+
+/* Contenedor seguro */
+.container {
+  width: min(100% - (var(--container-pad) * 2), var(--container-max));
+  margin-inline: auto;
+}
+
+/* Grid fluido sin breakpoints */
+.auto-grid {
+  display: grid;
+  gap: clamp(12px, 2vw, 24px);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, 260px), 1fr)
+  );
+}
+
+/* Stack vertical */
+.stack > * + * {
+  margin-block-start: var(--space-4, 16px);
+}
+
+/* Cluster horizontal con wrap */
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3, 12px);
+}
+
+/* Truncado seguro en flex/grid */
+.min-0 {
+  min-width: 0;
+}
+
+/* Container query de componente */
+.card-slot {
+  container-type: inline-size;
+}
+
+@container (min-width: 420px) {
+  .card-slot .card-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Safe area para navegación fija */
+.safe-bottom {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+
+/* Hover solo en dispositivos con puntero */
+@media (hover: hover) {
+  .hoverable:hover {
+    border-color: var(--cyan, rgb(34 211 238));
+  }
+}
+
+/* Ejemplos de breakpoints de página */
+@media (min-width: 640px) {
+  .sm-2-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .md-3-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .lg-sidebar-visible {
+    display: block;
+  }
+}
