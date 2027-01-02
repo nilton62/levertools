@@ -10,7 +10,7 @@ import {
   Smartphone,
   Tablet,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CornerMarks } from "@/components/ui/corner-marks";
@@ -799,6 +799,23 @@ export function FreeformCanvas({
     artifact.manifest.blocks[0]?.id ?? null,
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [rightTab, setRightTab] = useState<"content" | "style" | "palette">("content");
+  const rightTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const rightTabs: Array<{ id: "content" | "style" | "palette"; label: string }> = [
+    { id: "content", label: "Contenido" },
+    { id: "style", label: "Estilo" },
+    { id: "palette", label: "Diseño" },
+  ];
+  const onRightTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const count = rightTabs.length;
+    const next = event.key === "ArrowRight" ? (index + 1) % count : (index - 1 + count) % count;
+    const nextTab = rightTabs[next]?.id;
+    if (!nextTab) return;
+    setRightTab(nextTab);
+    rightTabRefs.current[nextTab]?.focus();
+  };
   const canvasPanelRef = useRef<HTMLDivElement | null>(null);
 
   /**
@@ -983,6 +1000,9 @@ export function FreeformCanvas({
       if (data.type === "lt:select") {
         if (data.nodeId) setSelectedNodeId(data.nodeId);
         if (data.blockId) setSelectedBlockId(data.blockId);
+        // Si el usuario venía de la pestaña global de Diseño, al elegir un
+        // bloque en el lienzo volvemos a su inspector.
+        setRightTab((current) => (current === "palette" ? "content" : current));
       }
       if (data.type === "lt:patch" && data.patch) upsertPatch(data.patch);
       if (data.type === "lt:action" && data.action && data.blockId) {
@@ -1007,6 +1027,9 @@ export function FreeformCanvas({
   const styleValue = (patches.find(
     (patch) => patch.nodeId === selectedBlockId && patch.field === "style",
   )?.value ?? {}) as Record<string, string>;
+  const blockStyleOverridden = Object.values(styleValue).some(
+    (value) => typeof value === "string" && value.trim() !== "",
+  );
 
   const paletteEntries = artifact.manifest.palette ?? [];
   const palettePatch = patches.find(
@@ -1215,6 +1238,7 @@ export function FreeformCanvas({
                 onClick={() => {
                   setSelectedBlockId(block.id);
                   setSelectedNodeId(block.id);
+                  setRightTab((current) => (current === "palette" ? "content" : current));
                   focusBlockInCanvas(block.id);
                 }}
                 aria-pressed={active}
@@ -1276,288 +1300,387 @@ export function FreeformCanvas({
           </div>
         </div>
 
-        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-card border border-border bg-surface p-3.5 xl:max-h-full">
-          <div className="space-y-3 border-b border-border pb-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
-                  Paleta de la landing
-                </h2>
-                {paletteEntries.length > 0 ? (
-                  <span className="tabular rounded-[4px] border border-border bg-elevated px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted">
-                    {paletteEntries.length}
-                  </span>
-                ) : null}
-              </div>
-              {hasPaletteOverrides ? (
-                <button
-                  type="button"
-                  onClick={resetPalette}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Restablecer
-                </button>
-              ) : null}
-            </div>
-
-            {paletteEntries.length > 0 ? (
-              <div className="grid grid-cols-2 gap-x-3 gap-y-3">
-                {paletteEntries.map((entry) => {
-                  const current = paletteValue(entry);
-                  const isModified = Boolean(paletteOverrides[entry.key]);
-                  const copied = copiedColorKey === entry.key;
-                  const detail = entry.variable
-                    ? entry.variable.replace(/^--/, "")
-                    : entry.count
-                      ? `${entry.count} usos`
-                      : "";
-                  return (
-                    <div key={entry.key} className="group min-w-0">
-                      <label
-                        className={`relative block h-14 w-full cursor-pointer overflow-hidden rounded-control border transition-colors duration-150 focus-within:ring-2 focus-within:ring-primary/60 focus-within:ring-offset-2 focus-within:ring-offset-surface ${
-                          isModified
-                            ? "border-primary/60"
-                            : "border-border hover:border-primary/40"
-                        }`}
-                        title={`${entry.label}: ${current}`}
-                      >
-                        <span
-                          className="absolute inset-0"
-                          style={{ backgroundColor: current }}
-                          aria-hidden="true"
-                        />
-                        <input
-                          type="color"
-                          value={current}
-                          onChange={(event) =>
-                            setPaletteColor(entry.key, event.target.value, entry.value)
-                          }
-                          aria-label={`Cambiar color ${entry.label}`}
-                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                        />
-                      </label>
-                      <div className="mt-1.5 flex items-start justify-between gap-1">
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1.5 text-xs font-medium leading-4 text-text">
-                            {isModified ? (
-                              <span
-                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-                                title="Color ajustado"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            <span className="truncate">{entry.label}</span>
-                          </p>
-                          <p className="tabular mt-0.5 truncate font-mono text-[11px] leading-4 text-muted">
-                            {current}
-                          </p>
-                          {detail ? (
-                            <p className="mt-0.5 truncate font-mono text-[11px] leading-4 text-subtle">
-                              {detail}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          {isModified ? (
-                            <button
-                              type="button"
-                              onClick={() => setPaletteColor(entry.key, entry.value, entry.value)}
-                              aria-label={`Restablecer color ${entry.label}`}
-                              title="Restablecer este color"
-                              className="rounded p-1 text-subtle transition-colors duration-150 hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                            >
-                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => void copyPaletteColor(entry)}
-                            aria-label={`Copiar ${current} de ${entry.label}`}
-                            title="Copiar hex"
-                            className="rounded p-1 text-subtle transition-colors duration-150 hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                          >
-                            {copied ? (
-                              <Check className="h-3 w-3 text-success" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="rounded-control border border-dashed border-border px-3 py-5 text-center">
-                <Palette className="mx-auto h-4 w-4 text-subtle" aria-hidden="true" />
-                <p className="mt-2 text-xs leading-relaxed text-muted">
-                  No se detectaron colores en esta landing.
-                </p>
-              </div>
-            )}
-            <p className="text-xs leading-relaxed text-muted">
-              Toca un color para ajustarlo en toda la landing. Los cambios se aplican al
-              instante en el lienzo y se guardan con el funnel.
-            </p>
-          </div>
-
-          <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
-            Inspector del bloque
-          </h2>
-          {selectedBlock ? (
-            <>
-              <div>
-                <p className="font-display text-xl leading-tight text-text">
-                  {selectedBlock.label}
-                </p>
-                <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.05em] text-subtle">
-                  {selectedBlock.type} · #{selectedBlock.anchorId ?? selectedBlock.id}
-                </p>
-              </div>
-
-              {selectedBlock.fields.map((field) => {
-                const value = fieldValue(field);
+        <aside className="flex min-h-0 flex-col overflow-y-auto rounded-card border border-border bg-surface xl:max-h-full">
+          <div className="sticky top-0 z-10 border-b border-border bg-surface px-3.5 pb-3 pt-3.5">
+            <div
+              role="tablist"
+              aria-label="Panel de edición de la landing"
+              className="grid grid-cols-3 gap-1 rounded-control border border-border bg-elevated p-1"
+            >
+              {rightTabs.map((item, index) => {
+                const active = rightTab === item.id;
+                const hasDot =
+                  (item.id === "palette" && hasPaletteOverrides) ||
+                  (item.id === "style" && blockStyleOverridden);
                 return (
-                  <div key={field.key} className="block text-xs text-muted">
-                    <span className="mb-1 block font-medium text-text">{field.label}</span>
-                    {field.kind === "text" ? (
-                      <textarea
-                        value={value}
-                        onChange={(event) =>
-                          upsertPatch({
-                            nodeId: field.nodeId,
-                            field: "text",
-                            value: event.target.value,
-                          })
-                        }
-                        rows={3}
-                        className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                  <button
+                    key={item.id}
+                    ref={(node) => {
+                      rightTabRefs.current[item.id] = node;
+                    }}
+                    id={`right-tab-${item.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`right-panel-${item.id}`}
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => setRightTab(item.id)}
+                    onKeyDown={(event) => onRightTabKeyDown(event, index)}
+                    className={`relative h-8 cursor-pointer whitespace-nowrap rounded-[6px] px-2 text-xs font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+                      active
+                        ? "bg-primary text-on-primary"
+                        : "text-muted hover:bg-surface-solid hover:text-text"
+                    }`}
+                  >
+                    {item.label}
+                    {hasDot ? (
+                      <span
+                        aria-hidden="true"
+                        title="Con cambios"
+                        className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${
+                          active ? "bg-on-primary" : "bg-primary"
+                        }`}
                       />
-                    ) : field.kind === "image" ? (
-                      <div className="space-y-1.5">
-                        <input
-                          value={value}
-                          onChange={(event) =>
-                            upsertPatch({
-                              nodeId: field.nodeId,
-                              field: "image",
-                              value: event.target.value,
-                            })
-                          }
-                          placeholder="https://..."
-                          className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex cursor-pointer items-center rounded-control border border-border px-2.5 py-1.5 text-[11px] font-semibold text-text transition hover:border-primary/60 hover:text-primary">
-                            Subir imagen
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="sr-only"
-                              onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                event.target.value = "";
-                                uploadImage(field, file);
-                              }}
-                            />
-                          </label>
-                          <span className="text-[11px] text-subtle">URL https o archivo hasta 250 KB</span>
-                        </div>
-                        {uploadError?.nodeId === field.nodeId ? (
-                          <span className="block text-[11px] text-danger">{uploadError.message}</span>
-                        ) : null}
-                      </div>
-                    ) : field.kind === "video" ? (
-                      <div className="space-y-1.5">
-                        <input
-                          value={value}
-                          onChange={(event) =>
-                            upsertPatch({
-                              nodeId: field.nodeId,
-                              field: "video",
-                              value: event.target.value,
-                            })
-                          }
-                          placeholder="https://... .mp4 o YouTube/Vimeo"
-                          className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
-                        />
-                        <span className="block text-[11px] text-subtle">
-                          Pega la URL del nuevo video (.mp4 o enlace de YouTube/Vimeo).
-                        </span>
-                      </div>
-                    ) : field.kind === "link" ? (
-                      <ActionEditor
-                        fieldName="link"
-                        nodeId={field.nodeId}
-                        value={value}
-                        anchorOptions={anchorOptions}
-                        hint="Los enlaces y botones pueden desplazar a una sección o abrir una URL externa."
-                        onChange={upsertPatch}
-                      />
-                    ) : field.kind === "form" ? (
-                      <ActionEditor
-                        fieldName="form"
-                        nodeId={field.nodeId}
-                        value={value}
-                        anchorOptions={anchorOptions}
-                        adcomboOffers={adcomboOffers}
-                        hint="Al enviar, el formulario redirige a la URL externa, hace scroll a una sección o crea un pedido Adcombo."
-                        onChange={upsertPatch}
-                      />
-                    ) : (
-                      <input
-                        value={value}
-                        onChange={(event) =>
-                          upsertPatch({
-                            nodeId: field.nodeId,
-                            field: field.field,
-                            value: event.target.value,
-                          })
-                        }
-                        className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
-                      />
-                    )}
-                  </div>
+                    ) : null}
+                  </button>
                 );
               })}
+            </div>
+          </div>
 
-              {selectedBlockId ? (
-                <div className="space-y-2.5 border-t border-border pt-3.5">
-                  <h3 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
-                    Estilo del bloque
-                  </h3>
-                  {(
-                    [
-                      ["color", "Color de texto", "#eef4ff"],
-                      ["backgroundColor", "Fondo", "#101826"],
-                      ["padding", "Padding", "56px 24px"],
-                      ["borderRadius", "Radio", "16px"],
-                    ] as const
-                  ).map(([key, label, placeholder]) => (
-                    <label key={key} className="block text-xs text-muted">
-                      <span className="mb-1 block font-medium text-text">{label}</span>
-                      <input
-                        value={styleValue[key] ?? ""}
-                        placeholder={placeholder}
-                        onChange={(event) =>
-                          upsertPatch({
-                            nodeId: selectedBlockId,
-                            field: "style",
-                            value: { ...styleValue, [key]: event.target.value },
-                          })
-                        }
-                        className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
-                      />
-                    </label>
-                  ))}
+          <div className="flex-1 p-3.5">
+            {rightTab === "content" ? (
+              <div
+                role="tabpanel"
+                id="right-panel-content"
+                aria-labelledby="right-tab-content"
+                className="space-y-3"
+              >
+                {selectedBlock ? (
+                  <>
+                    <div>
+                      <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
+                        Contenido del bloque
+                      </h2>
+                      <p className="mt-1.5 font-display text-xl leading-tight text-text">
+                        {selectedBlock.label}
+                      </p>
+                      <p className="mt-1 font-mono text-[11px] uppercase tracking-[0.05em] text-subtle">
+                        {selectedBlock.type} · #{selectedBlock.anchorId ?? selectedBlock.id}
+                      </p>
+                    </div>
+
+                    {selectedBlock.fields.length > 0 ? (
+                      selectedBlock.fields.map((field) => {
+                        const value = fieldValue(field);
+                        return (
+                          <div key={field.key} className="block text-xs text-muted">
+                            <span className="mb-1 block font-medium text-text">{field.label}</span>
+                            {field.kind === "text" ? (
+                              <textarea
+                                value={value}
+                                onChange={(event) =>
+                                  upsertPatch({
+                                    nodeId: field.nodeId,
+                                    field: "text",
+                                    value: event.target.value,
+                                  })
+                                }
+                                rows={3}
+                                className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                              />
+                            ) : field.kind === "image" ? (
+                              <div className="space-y-1.5">
+                                <input
+                                  value={value}
+                                  onChange={(event) =>
+                                    upsertPatch({
+                                      nodeId: field.nodeId,
+                                      field: "image",
+                                      value: event.target.value,
+                                    })
+                                  }
+                                  placeholder="https://..."
+                                  className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                                />
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <label className="inline-flex cursor-pointer items-center rounded-control border border-border px-2.5 py-1.5 text-[11px] font-semibold text-text transition hover:border-primary/60 hover:text-primary">
+                                    Subir imagen
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="sr-only"
+                                      onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        event.target.value = "";
+                                        uploadImage(field, file);
+                                      }}
+                                    />
+                                  </label>
+                                  <span className="text-[11px] text-subtle">URL https o archivo hasta 250 KB</span>
+                                </div>
+                                {uploadError?.nodeId === field.nodeId ? (
+                                  <span className="block text-[11px] text-danger">{uploadError.message}</span>
+                                ) : null}
+                              </div>
+                            ) : field.kind === "video" ? (
+                              <div className="space-y-1.5">
+                                <input
+                                  value={value}
+                                  onChange={(event) =>
+                                    upsertPatch({
+                                      nodeId: field.nodeId,
+                                      field: "video",
+                                      value: event.target.value,
+                                    })
+                                  }
+                                  placeholder="https://... .mp4 o YouTube/Vimeo"
+                                  className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                                />
+                                <span className="block text-[11px] text-subtle">
+                                  Pega la URL del nuevo video (.mp4 o enlace de YouTube/Vimeo).
+                                </span>
+                              </div>
+                            ) : field.kind === "link" ? (
+                              <ActionEditor
+                                fieldName="link"
+                                nodeId={field.nodeId}
+                                value={value}
+                                anchorOptions={anchorOptions}
+                                hint="Los enlaces y botones pueden desplazar a una sección o abrir una URL externa."
+                                onChange={upsertPatch}
+                              />
+                            ) : field.kind === "form" ? (
+                              <ActionEditor
+                                fieldName="form"
+                                nodeId={field.nodeId}
+                                value={value}
+                                anchorOptions={anchorOptions}
+                                adcomboOffers={adcomboOffers}
+                                hint="Al enviar, el formulario redirige a la URL externa, hace scroll a una sección o crea un pedido Adcombo."
+                                onChange={upsertPatch}
+                              />
+                            ) : (
+                              <input
+                                value={value}
+                                onChange={(event) =>
+                                  upsertPatch({
+                                    nodeId: field.nodeId,
+                                    field: field.field,
+                                    value: event.target.value,
+                                  })
+                                }
+                                className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                              />
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="rounded-control border border-dashed border-border px-3 py-4 text-xs leading-relaxed text-muted">
+                        Este bloque no tiene campos de contenido editables. Puedes ajustar su estilo en la
+                        pestaña Estilo.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="rounded-control border border-dashed border-border px-3 py-6 text-center text-xs leading-relaxed text-muted">
+                    Selecciona un bloque en la lista o en el canvas para editar sus textos, imágenes,
+                    enlaces y formularios.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {rightTab === "style" ? (
+              <div
+                role="tabpanel"
+                id="right-panel-style"
+                aria-labelledby="right-tab-style"
+                className="space-y-3"
+              >
+                {selectedBlock && selectedBlockId ? (
+                  <>
+                    <div>
+                      <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
+                        Estilo del bloque
+                      </h2>
+                      <p className="mt-1.5 font-display text-xl leading-tight text-text">
+                        {selectedBlock.label}
+                      </p>
+                    </div>
+                    <div className="space-y-2.5">
+                      {(
+                        [
+                          ["color", "Color de texto", "#eef4ff"],
+                          ["backgroundColor", "Fondo", "#101826"],
+                          ["padding", "Padding", "56px 24px"],
+                          ["borderRadius", "Radio", "16px"],
+                        ] as const
+                      ).map(([key, label, placeholder]) => (
+                        <label key={key} className="block text-xs text-muted">
+                          <span className="mb-1 block font-medium text-text">{label}</span>
+                          <input
+                            value={styleValue[key] ?? ""}
+                            placeholder={placeholder}
+                            onChange={(event) =>
+                              upsertPatch({
+                                nodeId: selectedBlockId,
+                                field: "style",
+                                value: { ...styleValue, [key]: event.target.value },
+                              })
+                            }
+                            className="w-full rounded-control border border-border bg-surface-solid px-2.5 py-2 text-xs text-text outline-none transition placeholder:text-subtle focus:border-text focus:bg-surface-solid"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted">
+                      Los cambios se aplican al instante en el lienzo. Déjalos vacíos para usar el
+                      estilo original de la landing.
+                    </p>
+                  </>
+                ) : (
+                  <p className="rounded-control border border-dashed border-border px-3 py-6 text-center text-xs leading-relaxed text-muted">
+                    Selecciona un bloque para ajustar su color de texto, fondo, padding y radio.
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            {rightTab === "palette" ? (
+              <div
+                role="tabpanel"
+                id="right-panel-palette"
+                aria-labelledby="right-tab-palette"
+                className="space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.06em] text-subtle">
+                      Paleta de la landing
+                    </h2>
+                    {paletteEntries.length > 0 ? (
+                      <span className="tabular rounded-[4px] border border-border bg-elevated px-1.5 py-0.5 font-mono text-[11px] leading-none text-muted">
+                        {paletteEntries.length}
+                      </span>
+                    ) : null}
+                  </div>
+                  {hasPaletteOverrides ? (
+                    <button
+                      type="button"
+                      onClick={resetPalette}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Restablecer
+                    </button>
+                  ) : null}
                 </div>
-              ) : null}
-            </>
-          ) : (
-            <p className="text-xs text-muted">Selecciona un bloque en la lista o en el canvas.</p>
-          )}
+
+                {paletteEntries.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                    {paletteEntries.map((entry) => {
+                      const current = paletteValue(entry);
+                      const isModified = Boolean(paletteOverrides[entry.key]);
+                      const copied = copiedColorKey === entry.key;
+                      const detail = entry.variable
+                        ? entry.variable.replace(/^--/, "")
+                        : entry.count
+                          ? `${entry.count} usos`
+                          : "";
+                      return (
+                        <div key={entry.key} className="group min-w-0">
+                          <label
+                            className={`relative block h-14 w-full cursor-pointer overflow-hidden rounded-control border transition-colors duration-150 focus-within:ring-2 focus-within:ring-primary/60 focus-within:ring-offset-2 focus-within:ring-offset-surface ${
+                              isModified
+                                ? "border-primary/60"
+                                : "border-border hover:border-primary/40"
+                            }`}
+                            title={`${entry.label}: ${current}`}
+                          >
+                            <span
+                              className="absolute inset-0"
+                              style={{ backgroundColor: current }}
+                              aria-hidden="true"
+                            />
+                            <input
+                              type="color"
+                              value={current}
+                              onChange={(event) =>
+                                setPaletteColor(entry.key, event.target.value, entry.value)
+                              }
+                              aria-label={`Cambiar color ${entry.label}`}
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            />
+                          </label>
+                          <div className="mt-1.5 flex items-start justify-between gap-1">
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-1.5 text-xs font-medium leading-4 text-text">
+                                {isModified ? (
+                                  <span
+                                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                                    title="Color ajustado"
+                                    aria-hidden="true"
+                                  />
+                                ) : null}
+                                <span className="truncate">{entry.label}</span>
+                              </p>
+                              <p className="tabular mt-0.5 truncate font-mono text-[11px] leading-4 text-muted">
+                                {current}
+                              </p>
+                              {detail ? (
+                                <p className="mt-0.5 truncate font-mono text-[11px] leading-4 text-subtle">
+                                  {detail}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {isModified ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setPaletteColor(entry.key, entry.value, entry.value)}
+                                  aria-label={`Restablecer color ${entry.label}`}
+                                  title="Restablecer este color"
+                                  className="rounded p-1 text-subtle transition-colors duration-150 hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                                >
+                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => void copyPaletteColor(entry)}
+                                aria-label={`Copiar ${current} de ${entry.label}`}
+                                title="Copiar hex"
+                                className="rounded p-1 text-subtle transition-colors duration-150 hover:bg-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                              >
+                                {copied ? (
+                                  <Check className="h-3 w-3 text-success" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="h-3 w-3" aria-hidden="true" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-control border border-dashed border-border px-3 py-5 text-center">
+                    <Palette className="mx-auto h-4 w-4 text-subtle" aria-hidden="true" />
+                    <p className="mt-2 text-xs leading-relaxed text-muted">
+                      No se detectaron colores en esta landing.
+                    </p>
+                  </div>
+                )}
+                <p className="text-xs leading-relaxed text-muted">
+                  Toca un color para ajustarlo en toda la landing. Los cambios se aplican al
+                  instante en el lienzo y se guardan con el funnel.
+                </p>
+              </div>
+            ) : null}
+          </div>
         </aside>
       </div>
 

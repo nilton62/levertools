@@ -4,6 +4,17 @@ Registro de cambios del builder. Más reciente primero.
 
 Formato: `docs/builder/changelog.md` y skill `builder-change-docs`.
 
+## 2026-01-02 - Sidebar derecho del builder organizado en pestañas (Contenido / Estilo / Diseño)
+
+- **Tipo**: design / UX
+- **Resumen**: el sidebar derecho del builder freeform ya no muestra de golpe la paleta global, los campos del bloque y los estilos del bloque. Ahora tiene un control segmentado fijo (sticky) con tres pestañas accesibles (`role="tablist"`, `role="tab"`, `role="tabpanel"`): **Contenido** (por defecto; título del bloque y campos de texto, imagen, vídeo, enlace/formulario), **Estilo** (color de texto, fondo, padding y radio del bloque) y **Diseño** (paleta global de la landing con swatches, contador, copiar y restablecer). Solo se renderiza un panel a la vez. Puntos indicadores (oro) en Estilo/Diseño cuando hay cambios propios. Si el usuario está en Diseño y selecciona un bloque (lista o lienzo), vuelve automáticamente a Contenido; si está en Estilo, conserva la pestaña al cambiar de bloque. Navegación con flechas ←/→ y `tabIndex` itinerante. El contenido del sidebar hace scroll interno mientras la barra de pestañas permanece visible.
+- **Código**: `src/features/builder/freeform-canvas.tsx` (`rightTab`, `rightTabRefs`, `onRightTabKeyDown`, `blockStyleOverridden`, nuevo JSX del `<aside>` derecho). Sin cambios en runtime del iframe, API, schema ni autosave.
+- **Docs**: `docs/design/screens/funnel-builder.md`, `docs/builder/ai-generation.md`, `docs/builder/changelog.md`.
+- **Impacto**: solo presentación del panel derecho; se conservan todos los `aria-label` de campos, paleta y acciones, y los patches `__palette__`, texto, imagen, vídeo, link/form y style.
+- **Migración**: ninguna.
+- **Verificación**: Playwright sobre el builder real: pestañas `["Contenido","Estilo","Diseño"]`, solo 1 `tabpanel` visible por vez, 11 swatches en Diseño, 4 campos en Estilo, campo de imagen del Hero en Contenido, `ArrowLeft` cambia Diseño→Estilo, clic en bloque desde Diseño abre Contenido y 0 errores de página; `npm run typecheck` y `npm run build` en verde.
+- **ADR**: no aplica.
+
 ## 2026-01-02 - Fix: scroll de bloques detectados y mejoras IA sin desplazar el builder
 
 - **Tipo**: bugfix / UX
