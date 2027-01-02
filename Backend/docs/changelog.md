@@ -14,6 +14,7 @@ Cambios relevantes de comportamiento, contrato, datos, seguridad, configuración
 - **Frontend**: `Front/src/features/settings/settings-page.tsx` reescrito (flujo de correo con código/reenvío y cooldown, nombre separado, Billing gratis, contraseña con confirmación); `Front/src/lib/api/client.ts` actualizado (`requestEmailChangeCode`, `verifyEmailChangeCode`, `changeEmail`; retirado `updateWorkspace`).
 - **OpenAPI y docs**: `src/openapi.ts`, `requirements/07-settings-dashboard.md`, `requirements/02-api-contract.md`, `requirements/11-auth-email-codes.md` y `Front/docs/design/screens/settings.md` actualizados.
 - **Validación**: test de integración nuevo en `Backend/tests/integration/api.test.ts` (24 tests en verde); `npm run typecheck`, `npm run lint` y `npm run build` en backend y `npm run typecheck`/`npm run build` en frontend.
+- **Despliegue en EC2 (2027-01-02)**: backup `pg_dump -Fc` en `/mnt/levertools-data/backups/pre-017-20270102-155442.dump`; código actualizado en `/opt/levertools/backend`; imagen `levertools-api:prod` reconstruida (`8188c83e684e`), con rollback disponible en `levertools-api:rollback-20270102` (`35f77224d324`); migración `017_email_change` aplicada (`schema_migrations` = 17); `api` recreada y `healthy`, `postgres` sin tocar; `/api/health` y `/api/ready` 200 por loopback y por `https://api.levertools.com`.
 
 ## 2026-12-27
 
