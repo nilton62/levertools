@@ -71,3 +71,14 @@ export function passwordResetCodeEmail(input: { name: string; code: string; expi
     action: "Introduce el código en la pantalla de recuperación para elegir una nueva contraseña.",
   });
 }
+
+export function emailChangeCodeEmail(input: { name: string; code: string; expiresInMinutes: number }) {
+  return codeEmail({
+    name: input.name,
+    code: input.code,
+    expiresInMinutes: input.expiresInMinutes,
+    subject: "Código para cambiar tu correo en Levertools",
+    intro: "Recibimos una solicitud para cambiar el correo de tu cuenta de Levertools.",
+    action: "Introduce este código en Settings para confirmar el cambio antes de ingresar tu nuevo correo.",
+  });
+}

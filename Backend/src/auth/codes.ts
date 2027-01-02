@@ -2,11 +2,17 @@ import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import type { Config } from "../config.js";
 import type { AppDatabase } from "../db/index.js";
 
-export type AuthCodePurpose = "email_verification" | "password_reset";
+export type AuthCodePurpose =
+  | "email_verification"
+  | "password_reset"
+  | "email_change"
+  | "email_change_verified";
 
 export const AUTH_CODE_TTL_SECONDS: Record<AuthCodePurpose, number> = {
   email_verification: 10 * 60,
   password_reset: 15 * 60,
+  email_change: 10 * 60,
+  email_change_verified: 15 * 60,
 };
 
 export const AUTH_CODE_RESEND_COOLDOWN_SECONDS = 60;
@@ -39,15 +45,20 @@ function codeMatches(
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-export async function issueAuthCode(
+export async function issueAuthCodeValue(
   trx: any,
   config: Config,
-  input: { userId: string; purpose: AuthCodePurpose; now?: Date },
+  input: {
+    userId: string;
+    purpose: AuthCodePurpose;
+    code: string;
+    now?: Date;
+    maxAttempts?: number;
+  },
 ) {
   const now = input.now ?? new Date();
   const expiresInSeconds = AUTH_CODE_TTL_SECONDS[input.purpose];
-  const code = generateAuthCode();
-  const codeHash = hashAuthCode(config, input.purpose, input.userId, code);
+  const codeHash = hashAuthCode(config, input.purpose, input.userId, input.code);
   await trx
     .updateTable("auth_codes")
     .set({ consumed_at: now })
@@ -65,11 +76,21 @@ export async function issueAuthCode(
       code_hash: codeHash,
       expires_at: new Date(now.getTime() + expiresInSeconds * 1000),
       attempts: 0,
-      max_attempts: AUTH_CODE_MAX_ATTEMPTS,
+      max_attempts: input.maxAttempts ?? AUTH_CODE_MAX_ATTEMPTS,
       created_at: now,
     })
     .execute();
-  return { id, code, expiresAt: new Date(now.getTime() + expiresInSeconds * 1000), expiresInSeconds };
+  return { id, expiresAt: new Date(now.getTime() + expiresInSeconds * 1000), expiresInSeconds };
+}
+
+export async function issueAuthCode(
+  trx: any,
+  config: Config,
+  input: { userId: string; purpose: AuthCodePurpose; now?: Date },
+) {
+  const code = generateAuthCode();
+  const record = await issueAuthCodeValue(trx, config, { ...input, code });
+  return { ...record, code };
 }
 
 export async function consumeActiveCodes(

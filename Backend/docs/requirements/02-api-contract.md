@@ -188,13 +188,17 @@ Detalles:
 | Método | Ruta | Body | Respuesta |
 | --- | --- | --- | --- |
 | GET | `/api/settings` `[AUTH]` | — | 200 `SettingsData` |
-| PATCH | `/api/settings/profile` `[AUTH]` | `{name,email}` | 200 `SettingsData` |
-| PATCH | `/api/settings/workspace` `[AUTH]` | `{name,slug,plan,timezone,language}` | 200 `SettingsData` |
+| PATCH | `/api/settings/profile` `[AUTH]` | `{name}` | 200 `SettingsData` |
+| POST | `/api/settings/email/request-code` `[AUTH]` | `{}` | 202 `{status:"code_sent",sentTo,expiresInSeconds,resendAfterSeconds}`; envía OTP al correo **actual**; 429 `code_cooldown` |
+| POST | `/api/settings/email/verify-code` `[AUTH]` | `{code}` | 200 `{changeToken,expiresInSeconds:900}`; 400 `invalid_email_change_code` |
+| PATCH | `/api/settings/email` `[AUTH]` | `{email,token}` | 200 `SettingsData`; 400 `email_change_token_invalid`; 409 `email_taken`; 422 si es igual al actual |
 | PATCH | `/api/settings/notifications` `[AUTH]` | `{publications,errors,weeklyDigest}` | 200 `SettingsData` |
 
 - Cada PATCH devuelve el `SettingsData` completo (el frontend lo espera).
-- `plan` es de solo lectura; ignorar o rechazar cambios.
-- Cambiar email requiere reautenticación/verificación; documentado como integración pendiente.
+- `PATCH /api/settings/workspace` fue **eliminado** (2026-01-02); `workspace` en `SettingsData` es de solo lectura y la pestaña Workspace ya no existe en Settings.
+- **Cambiar email**: flujo en 3 pasos — código OTP de 6 dígitos al correo actual (10 min, cooldown 60 s) → verificación que emite un `changeToken` de un solo uso (32 bytes hex, 15 min) → `PATCH` con el nuevo correo y el token. El código nunca se envía al correo nuevo. Ver `07-settings-dashboard.md`.
+- **Contraseña**: `POST /api/auth/change-password` con `{currentPassword,newPassword}`; la UI exige además repetir la nueva contraseña y valida coincidencia, longitud ≥ 12 y que sea distinta de la actual.
+- **Billing**: sin cobros ni precios; la UI muestra únicamente plan Gratis/Free.
 - `sessions` se devuelve en GET; no se acepta escritura por esta ruta.
 
 ### AI
@@ -307,7 +311,7 @@ Estos endpoints están implementados en backend y consumidos por el frontend act
 | POST | `/api/auth/verify-email/resend` | `{email}`; 202 genérico siempre, cooldown 60 s |
 | POST | `/api/auth/forgot-password` | `{email}`; 202 siempre, sin enumeración; envía código de recuperación |
 | POST | `/api/auth/reset-password` | `{email,code,password}`; 204, código de un solo uso y revoca todas las sesiones |
-| POST | `/api/auth/change-password` | `{currentPassword,newPassword}`; 204; revoca otras sesiones |
+| POST | `/api/auth/change-password` | `{currentPassword,newPassword}`; 204; revoca otras sesiones; 422 si la contraseña actual no es correcta o la nueva < 12 |
 | GET | `/api/auth/sessions` | Lista de sesiones (o reutilizar `settings.sessions`) |
 | DELETE | `/api/auth/sessions/:id` | Revocar una sesión |
 | DELETE | `/api/auth/sessions` | Revocar todas las demás |

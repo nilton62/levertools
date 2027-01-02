@@ -88,6 +88,14 @@ Notas de contrato:
 5. En éxito: actualizar `password_hash` con Argon2id, consumir código y cualquier otro código activo del usuario, revocar todas las sesiones del usuario y limpiar cookie; responder `204`.
 6. Un código de recuperación no sirve para verificar email ni viceversa: el propósito forma parte de la consulta y del hash.
 
+## Actualización 2026-01-02 — códigos para cambio de correo desde Settings
+
+- Nuevos propósitos en `auth_codes.purpose`: `email_change` (código OTP de 6 dígitos enviado al correo **actual**, TTL 10 min) y `email_change_verified` (prueba aleatoria de un solo uso emitida tras verificar el código, TTL 15 min, `max_attempts = 1`).
+- Migración **`017_email_change`** (`src/db/email-change-schema.ts`) reemplaza el `CHECK` de `auth_codes_purpose_check` para admitir los cuatro propósitos. Es aditiva sobre datos existentes.
+- Plantilla nueva `emailChangeCodeEmail` en `src/emails/auth-codes.ts` (asunto "Código para cambiar tu correo en Levertools").
+- Endpoints: `POST /api/settings/email/request-code`, `POST /api/settings/email/verify-code`, `PATCH /api/settings/email` (ver [`07-settings-dashboard.md`](07-settings-dashboard.md) y [`02-api-contract.md`](02-api-contract.md)). Auditoría: `settings.email_change_code_sent`, `settings.email_change_code_verified`, `settings.email_change_verification_failed`, `settings.email_changed`.
+- Seguridad: el código solo se envía al correo actual; el nuevo correo nunca recibe ni ve el código. Errores genéricos (`invalid_email_change_code`) para código inválido/caducado; el token de cambio es de un solo uso y no se puede reutilizar.
+
 ## Base de datos
 
 Migración objetivo: **`015_auth_codes`** (la última migración actual es `014_funnel_steps_root`).

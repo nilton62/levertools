@@ -176,6 +176,152 @@ describe("health and auth", () => {
   });
 });
 
+describe("settings", () => {
+  it("changes email only after verifying the current one, keeps workspace read-only and requires current password", async () => {
+    const email = "settings-flow@example.com";
+    const password = "settings-password-123";
+    await request(ctx.app)
+      .post("/api/auth/register")
+      .send({ name: "Settings Flow", email, password })
+      .expect(202);
+    const code = lastCodeFor(email);
+    const agent = request.agent(ctx.app);
+    const verified = await agent
+      .post("/api/auth/verify-email")
+      .send({ email, code })
+      .expect(200);
+    const csrf = verified.body.csrfToken as string;
+    const withCsrf = { "X-CSRF-Token": csrf };
+
+    // Perfil: solo se actualiza el nombre; el email no se acepta en este endpoint.
+    const renamed = await agent
+      .patch("/api/settings/profile")
+      .set(withCsrf)
+      .send({ name: "Settings Renamed" })
+      .expect(200);
+    expect(renamed.body.profile).toEqual({ name: "Settings Renamed", email });
+    await agent
+      .patch("/api/settings/profile")
+      .set(withCsrf)
+      .send({ name: "Settings Renamed", email: "otro@example.com" })
+      .expect(422);
+
+    // Workspace: edición eliminada (sigue siendo solo lectura en GET /api/settings).
+    await agent
+      .patch("/api/settings/workspace")
+      .set(withCsrf)
+      .send({ name: "W", slug: "w-slug", timezone: "Europe/Madrid", language: "es" })
+      .expect(404);
+    const initial = await agent.get("/api/settings").expect(200);
+    expect(initial.body.workspace).toBeTruthy();
+
+    // Cambio de correo: el código va al correo ACTUAL, no al nuevo.
+    const requested = await agent
+      .post("/api/settings/email/request-code")
+      .set(withCsrf)
+      .send({})
+      .expect(202);
+    expect(requested.body).toMatchObject({
+      status: "code_sent",
+      expiresInSeconds: 600,
+      resendAfterSeconds: 60,
+    });
+    expect(requested.body.sentTo).toContain("@example.com");
+    expect(requested.body.sentTo).not.toBe(email);
+    const lastMail = sentMails[sentMails.length - 1];
+    expect(lastMail?.to).toBe(email);
+    expect(lastMail?.subject.toLowerCase()).toContain("cambiar tu correo");
+    const emailCode = lastCodeFor(email, "cambiar tu correo");
+    expect(emailCode).toMatch(/^\d{6}$/);
+
+    // Cooldown de reenvío.
+    const cooldown = await agent
+      .post("/api/settings/email/request-code")
+      .set(withCsrf)
+      .send({})
+      .expect(429);
+    expect(cooldown.body.code).toBe("code_cooldown");
+
+    // Sin código verificado no se puede cambiar el correo.
+    const noToken = await agent
+      .patch("/api/settings/email")
+      .set(withCsrf)
+      .send({ email: "settings-new@example.com", token: "a".repeat(64) })
+      .expect(400);
+    expect(noToken.body.code).toBe("email_change_token_invalid");
+
+    // Código incorrecto y luego correcto (un solo uso).
+    const wrongCode = emailCode === "000000" ? "000001" : "000000";
+    const failed = await agent
+      .post("/api/settings/email/verify-code")
+      .set(withCsrf)
+      .send({ code: wrongCode })
+      .expect(400);
+    expect(failed.body.code).toBe("invalid_email_change_code");
+    const codeVerified = await agent
+      .post("/api/settings/email/verify-code")
+      .set(withCsrf)
+      .send({ code: emailCode })
+      .expect(200);
+    expect(codeVerified.body.changeToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(codeVerified.body.expiresInSeconds).toBe(900);
+    await agent
+      .post("/api/settings/email/verify-code")
+      .set(withCsrf)
+      .send({ code: emailCode })
+      .expect(400);
+
+    // Reglas del nuevo correo: distinto del actual y no usado por otra cuenta.
+    await agent
+      .patch("/api/settings/email")
+      .set(withCsrf)
+      .send({ email, token: codeVerified.body.changeToken })
+      .expect(422);
+    const takenEmail = await agent
+      .patch("/api/settings/email")
+      .set(withCsrf)
+      .send({ email: "ana@levertools.test", token: codeVerified.body.changeToken })
+      .expect(409);
+    expect(takenEmail.body.code).toBe("email_taken");
+
+    const newEmail = "settings-new@example.com";
+    const changed = await agent
+      .patch("/api/settings/email")
+      .set(withCsrf)
+      .send({ email: newEmail, token: codeVerified.body.changeToken })
+      .expect(200);
+    expect(changed.body.profile.email).toBe(newEmail);
+    const reusedToken = await agent
+      .patch("/api/settings/email")
+      .set(withCsrf)
+      .send({ email: "settings-other@example.com", token: codeVerified.body.changeToken })
+      .expect(400);
+    expect(reusedToken.body.code).toBe("email_change_token_invalid");
+
+    // La sesión y el login usan el nuevo correo.
+    const me = await agent.get("/api/auth/me").expect(200);
+    expect(me.body.user.email).toBe(newEmail);
+    await request(ctx.app).post("/api/auth/login").send({ email, password }).expect(401);
+    await request(ctx.app).post("/api/auth/login").send({ email: newEmail, password }).expect(200);
+
+    // Contraseña: exige la actual y una nueva válida; revoca otras sesiones.
+    const wrongCurrent = await agent
+      .post("/api/auth/change-password")
+      .set(withCsrf)
+      .send({ currentPassword: "wrong-password-123", newPassword: "settings-password-456" })
+      .expect(422);
+    expect(wrongCurrent.body.message).toContain("contraseña actual");
+    const newPassword = "settings-password-456";
+    await agent
+      .post("/api/auth/change-password")
+      .set(withCsrf)
+      .send({ currentPassword: password, newPassword })
+      .expect(204);
+    await request(ctx.app).post("/api/auth/login").send({ email: newEmail, password }).expect(401);
+    await request(ctx.app).post("/api/auth/login").send({ email: newEmail, password: newPassword }).expect(200);
+  });
+});
+
 describe("funnels and tenancy", () => {
   it("returns the seeded funnels and dashboard", async () => {
     const { agent } = await loginAsDemo();

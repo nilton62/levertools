@@ -2,6 +2,19 @@
 
 Cambios relevantes de comportamiento, contrato, datos, seguridad, configuración y operación. Las decisiones arquitectónicas se registran además como ADR.
 
+## 2026-01-02
+
+### Settings: cambio de correo verificado, sin Workspace, Billing gratis y contraseña con confirmación
+
+- **Perfil / cambio de correo**: `PATCH /api/settings/profile` ahora solo acepta `{ name }`. El correo pasa a un flujo verificado en 3 pasos: `POST /api/settings/email/request-code` envía un OTP de 6 dígitos **al correo actual registrado** (plantilla `emailChangeCodeEmail`, propósito `email_change`, TTL 10 min, cooldown 60 s, rate limit `emailSendIp`, respuesta con correo enmascarado); `POST /api/settings/email/verify-code` valida el código y emite un `changeToken` aleatorio de un solo uso (propósito `email_change_verified`, TTL 15 min); `PATCH /api/settings/email` con `{ email, token }` valida que el nuevo correo sea distinto y no esté en uso (`422`/`409 email_taken`), actualiza `users.email`, consume el token y los códigos, y audita `settings.email_changed`. Códigos inválidos → `invalid_email_change_code`; token expirado/reutilizado → `email_change_token_invalid`.
+- **Base de datos**: migración `017_email_change` amplía el `CHECK` de `auth_codes.purpose` con `email_change` y `email_change_verified`. Nueva función `issueAuthCodeValue` en `src/auth/codes.ts` (reutilizada por `issueAuthCode`).
+- **Workspace eliminado de Settings**: pestaña Workspace retirada del frontend y endpoint `PATCH /api/settings/workspace` eliminado (404); `workspace` queda como dato de solo lectura en `GET /api/settings`. `/settings/workspace` redirige a `/settings/profile`.
+- **Billing**: sin cobros ni precios por ahora; la pestaña muestra únicamente el plan **Gratis / Free** y la nota "Sin cobros, facturas ni métodos de pago por ahora." (se eliminan "Pro", 29 €/mes, fecha de facturación y botón "Gestionar plan").
+- **Seguridad / contraseña**: el formulario exige contraseña actual, nueva contraseña y repetición (`confirmPassword`); valida mínimo 12 caracteres, que la nueva sea distinta de la actual y que ambas coincidan antes de llamar a `POST /api/auth/change-password` (que sigue verificando la actual con Argon2 y revocando otras sesiones).
+- **Frontend**: `Front/src/features/settings/settings-page.tsx` reescrito (flujo de correo con código/reenvío y cooldown, nombre separado, Billing gratis, contraseña con confirmación); `Front/src/lib/api/client.ts` actualizado (`requestEmailChangeCode`, `verifyEmailChangeCode`, `changeEmail`; retirado `updateWorkspace`).
+- **OpenAPI y docs**: `src/openapi.ts`, `requirements/07-settings-dashboard.md`, `requirements/02-api-contract.md`, `requirements/11-auth-email-codes.md` y `Front/docs/design/screens/settings.md` actualizados.
+- **Validación**: test de integración nuevo en `Backend/tests/integration/api.test.ts` (24 tests en verde); `npm run typecheck`, `npm run lint` y `npm run build` en backend y `npm run typecheck`/`npm run build` en frontend.
+
 ## 2026-12-27
 
 ### Fix IP real del visitante con `api.levertools.com` proxied en Cloudflare (Opción 2)

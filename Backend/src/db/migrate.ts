@@ -15,6 +15,7 @@ import { funnelStepsSlugSql } from "./funnel-steps-slug-schema.js";
 import { funnelStepsRootSql } from "./funnel-steps-root-schema.js";
 import { authCodesSql } from "./auth-codes-schema.js";
 import { brandLevertoolsSql } from "./brand-levertools-schema.js";
+import { emailChangeSql } from "./email-change-schema.js";
 
 const MIGRATIONS = [
   { id: "001_schema", sql: schemaSql },
@@ -33,6 +34,7 @@ const MIGRATIONS = [
   { id: "014_funnel_steps_root", sql: funnelStepsRootSql },
   { id: "015_auth_codes", sql: authCodesSql },
   { id: "016_brand_levertools", sql: brandLevertoolsSql },
+  { id: "017_email_change", sql: emailChangeSql },
 ];
 
 export async function runMigrations(database: AppDatabase, log?: { info: (msg: string) => void }) {

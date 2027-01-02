@@ -8,25 +8,40 @@
 
 ### Perfil
 
-`PATCH /api/settings/profile` con `{ name, email }`.
+`PATCH /api/settings/profile` con `{ name }` (estricto: ya no acepta `email`).
 
 - `name`: 1–120, requerido.
-- `email`: válido y único; cambiarlo requiere reautenticación y verificación por correo.
-- El contrato actual no envía contraseña; el backend debe rechazar cambio de email sin reautenticación (`409 reauth_required`) hasta que el frontend añada el flujo.
 - Respuesta: `SettingsData` actualizado.
-- Auditar cambios de perfil; notificar cambio de email.
+- Auditoría: `settings.profile_updated`.
+- El cambio de correo tiene su propio flujo verificado (ver abajo).
 
-### Workspace
+### Cambio de correo (actualizado 2026-01-02)
 
-`PATCH /api/settings/workspace` con `{ name, slug, plan, timezone, language }`.
+Regla de producto: **primero se valida el correo actual con un código enviado a la cuenta registrada; solo después se permite ingresar el nuevo correo.**
 
-- `name`: 1–120.
-- `slug`: único global, 3–63, kebab-case; reservado si colisiona con rutas.
-- `plan`: solo lectura; ignorar el valor del cliente o `422` si intenta cambiarlo.
-- `timezone`: IANA válida.
-- `language`: `es` o `en` inicialmente.
-- Solo owner/admin; member solo lectura.
-- Cambiar slug puede invalidar URLs internas; no cambia la URL pública de funnels ya publicados salvo decisión explícita.
+1. `POST /api/settings/email/request-code` `[AUTH]`
+   - Envía un código OTP de 6 dígitos **al correo actual** del usuario (plantilla `emailChangeCodeEmail`, asunto "Código para cambiar tu correo en Levertools"), nunca al correo nuevo.
+   - Propósito `email_change` en `auth_codes` (HMAC, 10 minutos, máximo 5 intentos, un solo código activo).
+   - Cooldown de reenvío de 60 s; si se solicita antes: `429 code_cooldown` con segundos restantes. Rate limit de envío por IP (`emailSendIp`).
+   - `202 { status: "code_sent", sentTo: "<correo actual enmascarado>", expiresInSeconds: 600, resendAfterSeconds: 60 }`.
+   - Si falla el envío: se borra el código y responde `503 email_delivery_failed`/`email_not_configured`.
+   - Auditoría: `settings.email_change_code_sent`.
+2. `POST /api/settings/email/verify-code` `[AUTH]` con `{ code }`
+   - Verifica el código de 6 dígitos contra `email_change`. Incorrecto/caducado: `400 invalid_email_change_code` (cuenta intento, auditoría `settings.email_change_verification_failed`).
+   - Si es correcto, consume el código y emite un **token de cambio de un solo uso** (32 bytes aleatorios en hex, 64 caracteres) guardado como HMAC con propósito `email_change_verified` (15 minutos, un solo intento).
+   - `200 { changeToken, expiresInSeconds: 900 }`. Auditoría: `settings.email_change_code_verified`.
+3. `PATCH /api/settings/email` `[AUTH]` con `{ email, token }`
+   - Requiere el `changeToken` emitido tras verificar el código; sin él o caducado/reutilizado: `400 email_change_token_invalid`.
+   - `email` válido, normalizado a minúsculas; si es igual al actual: `422 validation_failed`; si ya pertenece a otra cuenta: `409 email_taken`.
+   - En transacción consume el token, actualiza `users.email` (conserva `email_verified_at`), consume códigos `email_change` activos y audita `settings.email_changed` con `{ previousEmail, newEmail }`.
+   - `200 SettingsData` con el nuevo correo. La sesión actual sigue activa y `/api/auth/me` refleja el nuevo correo; el login pasa a hacerse con el nuevo email y la misma contraseña.
+- **Base de datos**: migración `017_email_change` amplía el `CHECK` de `auth_codes.purpose` a `email_verification`, `password_reset`, `email_change` y `email_change_verified`.
+- **Frontend**: en Settings → Perfil el correo actual es de solo lectura; botón "Cambiar correo" → campo de código + reenviar (con cooldown) + cancelar → tras verificar, campo "Nuevo correo electrónico" + guardar/cancelar.
+
+### Workspace (actualizado 2026-01-02)
+
+- **La edición de workspace se eliminó de Settings** (pestaña y endpoint `PATCH /api/settings/workspace` retirados; `PATCH` responde `404`).
+- `GET /api/settings` sigue devolviendo `workspace` como datos derivados de la sesión (`name`, `slug`, `plan`, `timezone`, `language`) pero es **solo lectura** desde la app.
 
 ### Notificaciones
 
@@ -38,9 +53,10 @@
 
 ### Seguridad
 
-Requisitos backend (aunque el frontend actual sea mock):
+Requisitos backend:
 
 - `POST /api/auth/change-password` con `{ currentPassword, newPassword }`; mínimo 12; revoca otras sesiones; audita.
+  - El frontend exige **contraseña actual + nueva contraseña + repetición** (`confirmPassword`) antes de llamar al endpoint; valida mínimo 12, que la nueva sea distinta de la actual y que ambas coincidan. El backend sigue validando `currentPassword` con Argon2 y rechaza con `422 "La contraseña actual no es correcta"`.
 - `GET /api/auth/sessions` o `settings.sessions`; solo metadatos, nunca token.
 - `DELETE /api/auth/sessions/:id`; no permitir revocar la sesión actual por esta ruta.
 - `DELETE /api/auth/sessions`; “cerrar otras sesiones”.
@@ -48,9 +64,10 @@ Requisitos backend (aunque el frontend actual sea mock):
 - MFA fase 2 (TOTP/WebAuthn); el placeholder del frontend no debe simular seguridad real.
 - Mostrar solo sesiones propias; `current` calculado por `session.id`.
 
-### Billing
+### Billing (actualizado 2026-01-02)
 
-- Fuera de alcance MVP. `plan` se muestra, pero no hay cobros, facturas ni portal.
+- **Por ahora no hay cobros ni precios: Levertools es gratis (`Gratis` / `Free`).**
+- La pestaña Billing solo muestra el plan actual `Gratis` con la nota "Free · Sin cobros, facturas ni métodos de pago por ahora". Sin importe, sin fecha de facturación y sin botón de gestionar plan.
 - No implementar endpoints de billing sin requisitos de producto y PCI.
 - `revenueCents` del dashboard se devuelve 0 hasta que exista billing.
 
@@ -105,7 +122,7 @@ Requisitos backend (aunque el frontend actual sea mock):
 | --- | --- | --- | --- |
 | Leer settings | ✓ | ✓ | ✓ (sin datos sensibles) |
 | Editar perfil propio | ✓ | ✓ | ✓ |
-| Editar workspace | ✓ | ✓ | ✗ |
+| Editar workspace | — (eliminado; solo lectura) | — | — |
 | Editar notificaciones | ✓ | ✓ | ✓ |
 | Gestionar sesiones | propias | propias | propias |
 | Cambiar contraseña | ✓ | ✓ | ✓ |
@@ -125,10 +142,12 @@ Requisitos backend (aunque el frontend actual sea mock):
 
 ## Criterios de aceptación
 
-- [ ] GET settings devuelve perfil, workspace, notificaciones y sesiones.
-- [ ] PATCH devuelve el objeto completo y persiste.
-- [ ] Member no puede editar workspace/plan.
-- [ ] Cambiar contraseña revoca otras sesiones.
+- [x] GET settings devuelve perfil, workspace, notificaciones y sesiones.
+- [x] PATCH devuelve el objeto completo y persiste.
+- [x] Edición de workspace eliminada (pestaña y `PATCH /api/settings/workspace` → 404).
+- [x] Cambiar correo exige código OTP enviado al correo actual y token de un solo uso antes de aceptar el nuevo correo.
+- [x] Cambiar contraseña exige contraseña actual + nueva dos veces en la UI y revoca otras sesiones.
+- [x] Billing muestra únicamente plan Gratis/Free sin precios ni cobros.
 - [ ] No se puede revocar una sesión de otro usuario.
 - [ ] Dashboard responde con ceros/empty sin datos.
 - [ ] Top funnels no incluye recursos de otro workspace.

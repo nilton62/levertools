@@ -133,7 +133,7 @@ export async function createApp(
   app.use("/api/funnels", funnelRoutes({ database, config, logger, limiters, publisher }));
   app.use("/api/domains", domainRoutes({ database, config, limiters, logger, publisher }));
   app.use("/api/integrations", integrationRoutes({ database, config }));
-  app.use("/api/settings", settingsRoutes({ database }));
+  app.use("/api/settings", settingsRoutes({ database, config, logger, mailer, limiters }));
   app.use("/api/dashboard", dashboardRoutes({ database, config }));
   app.use("/api/ai", aiRoutes({ database, config, limiters, logger }));
   app.use("/api/public", publicApiRoutes({ database, config, limiters, logger }));

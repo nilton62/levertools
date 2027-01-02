@@ -261,13 +261,28 @@ export const api = {
   },
   settings: {
     get: () => request<SettingsData>("/api/settings"),
-    updateProfile: (input: SettingsData["profile"]) =>
+    updateProfile: (input: { name: string }) =>
       request<SettingsData>("/api/settings/profile", {
         method: "PATCH",
         body: JSON.stringify(input),
       }),
-    updateWorkspace: (input: SettingsData["workspace"]) =>
-      request<SettingsData>("/api/settings/workspace", {
+    requestEmailChangeCode: () =>
+      request<{
+        status: string;
+        sentTo: string;
+        expiresInSeconds: number;
+        resendAfterSeconds: number;
+      }>("/api/settings/email/request-code", { method: "POST" }),
+    verifyEmailChangeCode: (code: string) =>
+      request<{ changeToken: string; expiresInSeconds: number }>(
+        "/api/settings/email/verify-code",
+        {
+          method: "POST",
+          body: JSON.stringify({ code }),
+        },
+      ),
+    changeEmail: (input: { email: string; token: string }) =>
+      request<SettingsData>("/api/settings/email", {
         method: "PATCH",
         body: JSON.stringify(input),
       }),
