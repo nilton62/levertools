@@ -303,7 +303,7 @@ export function BuilderPage() {
   }
 
   return (
-    <div className="darkroom relative flex min-h-dvh flex-col bg-bg text-text lg:h-dvh lg:overflow-hidden">
+    <div className="darkroom relative flex min-h-dvh flex-col bg-bg text-text lg:h-dvh lg:overflow-clip">
       <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2.5 lg:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -555,7 +555,7 @@ export function BuilderPage() {
           </div>
         ) : null}
 
-        <main className="min-h-0 flex-1 overflow-y-auto p-3 lg:p-4 xl:overflow-hidden">
+        <main className="min-h-0 flex-1 overflow-y-auto p-3 lg:p-4 xl:overflow-clip">
           {selectedStep ? (
             selectedStep.renderMode === "freeform" && selectedStep.freeform ? (
               <FreeformCanvas

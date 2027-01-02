@@ -98,7 +98,7 @@ En el iframe sandbox cada bloque detectado (`[data-lt-block]`) muestra una toolb
 - **Arriba y abajo**: botón `+` para insertar una nueva sección generada por IA antes o después del bloque, y botón de IA (sparkles) para mejorar/corregir esa sección.
 - **Esquina**: flechas arriba/abajo para reordenar, duplicar y eliminar (con confirmación).
 - Los botones `+` y AI abren un modal con un prompt; `POST /api/ai/landing/freeform/block` devuelve una nueva versión del artefacto con el bloque insertado/mejorado. Duplicar, mover y eliminar usan el mismo endpoint con acciones deterministas.
-- Al hacer clic en un bloque de la lista **Bloques detectados** el canvas hace scroll suave hasta ese bloque, lo resalta y lo selecciona en el inspector.
+- Al hacer clic en un bloque de la lista **Bloques detectados** el canvas hace scroll suave hasta ese bloque, lo resalta y lo selecciona en el inspector. El scroll ocurre **solo dentro del iframe** (`window.scrollTo` local, nunca `scrollIntoView`, que se propagaría al builder); en layout apilado (< 1280 px) el padre desplaza únicamente el scroller `main` hasta el panel del lienzo, sin mover la ventana ni ocultar el header. Lo mismo aplica cuando el iframe se recarga tras una mejora/inserción con IA (`onLoad` → `lt:focus`).
 - La toolbar vive dentro del iframe sandbox y se comunica con la app solo por `postMessage` (`lt:action`, `lt:focus`); nunca inyecta HTML de la IA en el origen de la app.
 
 ```ts

@@ -37,12 +37,26 @@ const EDITOR_RUNTIME = String.raw`
     var selector = '[data-lt-id="' + String(id).replace(/"/g, '\\"') + '"]';
     return document.querySelector(selector);
   }
+  // Desplaza SOLO el documento del iframe. No usar scrollIntoView aqui: en un
+  // iframe propaga el scroll a los contenedores del builder (main/ventana),
+  // ocultando el header y dejando espacio vacio.
+  function scrollInside(el) {
+    if (!el) return;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var rect = el.getBoundingClientRect();
+    var offset = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var top = Math.max(0, rect.top + offset - 16);
+    try {
+      window.scrollTo({ top: top, behavior: reduce ? 'auto' : 'smooth' });
+    } catch (error) {
+      window.scrollTo(0, top);
+    }
+  }
   function scrollToAnchor(value) {
     if (!value || value.charAt(0) !== '#') return false;
     var target = document.getElementById(value.slice(1));
     if (!target) return false;
-    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+    scrollInside(target);
     return true;
   }
 
@@ -550,7 +564,7 @@ const EDITOR_RUNTIME = String.raw`
           updateToolbars();
           positionToolbars();
         }
-        focusEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollInside(focusEl);
       }
     }
   });
@@ -785,6 +799,38 @@ export function FreeformCanvas({
     artifact.manifest.blocks[0]?.id ?? null,
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const canvasPanelRef = useRef<HTMLDivElement | null>(null);
+
+  /**
+   * Enfoca un bloque dentro del iframe. Si el lienzo no está visible dentro del
+   * scroller del builder (layout apilado < xl), desplaza SOLO ese scroller
+   * (main) hasta el lienzo; nunca la ventana ni el contenedor raíz. Después
+   * pide al iframe que haga su propio scroll interno al bloque.
+   */
+  const focusBlockInCanvas = (blockId: string) => {
+    const postFocus = () => {
+      iframeRef.current?.contentWindow?.postMessage({ type: "lt:focus", nodeId: blockId }, "*");
+    };
+    const panel = canvasPanelRef.current;
+    const scroller = panel?.closest("main") as HTMLElement | null;
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (panel && scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
+      const mainRect = scroller.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const canvasVisible =
+        panelRect.top >= mainRect.top - 8 && panelRect.top <= mainRect.bottom - 120;
+      if (!canvasVisible) {
+        const top = scroller.scrollTop + (panelRect.top - mainRect.top) - 8;
+        scroller.scrollTo({ top: Math.max(0, top), behavior: reduce ? "auto" : "smooth" });
+        window.setTimeout(postFocus, reduce ? 0 : 380);
+        return;
+      }
+    }
+    postFocus();
+  };
+
   const [uploadError, setUploadError] = useState<{ nodeId: string; message: string } | null>(
     null,
   );
@@ -1169,10 +1215,7 @@ export function FreeformCanvas({
                 onClick={() => {
                   setSelectedBlockId(block.id);
                   setSelectedNodeId(block.id);
-                  iframeRef.current?.contentWindow?.postMessage(
-                    { type: "lt:focus", nodeId: block.id },
-                    "*",
-                  );
+                  focusBlockInCanvas(block.id);
                 }}
                 aria-pressed={active}
                 className={`group rounded-control border px-3 py-2.5 text-left text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
@@ -1195,7 +1238,10 @@ export function FreeformCanvas({
           })}
         </aside>
 
-        <div className="flex min-h-[460px] min-w-0 flex-col overflow-hidden rounded-card border border-border bg-bg xl:min-h-0">
+        <div
+          ref={canvasPanelRef}
+          className="flex min-h-[460px] min-w-0 flex-col overflow-hidden rounded-card border border-border bg-bg xl:min-h-0"
+        >
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
             <p className="truncate font-mono text-[11px] uppercase tracking-[0.05em] text-subtle">
               Lienzo · {device === "mobile" ? "390" : device === "tablet" ? "820" : "Desktop"} · Vista en vivo

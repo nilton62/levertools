@@ -4,6 +4,17 @@ Registro de cambios del builder. Más reciente primero.
 
 Formato: `docs/builder/changelog.md` y skill `builder-change-docs`.
 
+## 2026-01-02 - Fix: scroll de bloques detectados y mejoras IA sin desplazar el builder
+
+- **Tipo**: bugfix / UX
+- **Resumen**: al hacer clic en un bloque de **Bloques detectados** (o al recargarse el iframe tras una mejora/inserción con IA), el `scrollIntoView` ejecutado dentro del iframe sandbox propagaba el scroll a los contenedores del builder: en layout apilado (< 1280 px) desplazaba `main` cientos de píxeles o la ventana entera, ocultando la cabecera/opciones del builder y dejando una franja vacía grande; en pantallas pequeñas la ventana se desplazaba y el header desaparecía. Ahora el foco del bloque hace scroll **solo dentro del iframe** (`window.scrollTo` calculado con `getBoundingClientRect` + `pageYOffset`), nunca con `scrollIntoView`. Si el lienzo no está visible en el scroller `main` (layout < xl), el padre desplaza únicamente ese scroller hasta el panel del lienzo y después envía `lt:focus`. El contenedor raíz y `main` en xl usan `overflow-clip` para no poder ser desplazados programáticamente. El runtime de vista previa (`freeform-preview.tsx`) usa el mismo scroll local para anclas.
+- **Código**: `src/features/builder/freeform-canvas.tsx` (`scrollInside`, `focusBlockInCanvas`, `canvasPanelRef`), `src/features/builder/freeform-preview.tsx` (runtime `PREVIEW_INTERACTIONS` con scroll local), `src/features/builder/builder-page.tsx` (`lg:overflow-clip`, `xl:overflow-clip`).
+- **Docs**: `docs/builder/ai-generation.md`, `docs/builder/changelog.md`.
+- **Impacto**: sin cambios de contrato, API, schema ni autosave. Se conserva el resaltado/selección del bloque y el scroll suave interno; se elimina el desplazamiento de `main`/ventana y el espacio vacío. En < 1024 px no se fuerza scroll de ventana (el header permanece visible).
+- **Migración**: ninguna.
+- **Verificación**: Playwright con el builder freeform real: 1440×900, 1180×800, 1024×768 y 900×800; tras clicar el bloque Footer, el iframe hace scroll interno (`window.scrollY` del iframe 5056/4891/4982), `window.scrollY` del builder = 0, `main.scrollTop` = 0 en xl y solo 839 (hasta el panel del lienzo) en lg, `header.top` = 0 en todos. `npm run typecheck` y `npm run build` en verde.
+- **ADR**: no aplica.
+
 ## 2026-12-24 - Paleta de la landing modernizada (Consola nocturna)
 
 - **Tipo**: design / UX

@@ -266,12 +266,21 @@ function applyHtmlPatches(html: string, patches: FreeformPatch[]) {
 
 const PREVIEW_INTERACTIONS = String.raw`
 (function () {
+  // Solo desplaza el documento del iframe de vista previa; scrollIntoView
+  // propagaria el scroll al modal y a la pagina del builder.
   function scrollToAnchor(value) {
     if (!value || value.charAt(0) !== '#') return false;
     var target = document.getElementById(value.slice(1));
     if (!target) return false;
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+    var rect = target.getBoundingClientRect();
+    var offset = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var top = Math.max(0, rect.top + offset - 16);
+    try {
+      window.scrollTo({ top: top, behavior: reduce ? 'auto' : 'smooth' });
+    } catch (error) {
+      window.scrollTo(0, top);
+    }
     return true;
   }
   document.addEventListener('click', function (event) {
